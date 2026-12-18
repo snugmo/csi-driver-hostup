@@ -61,12 +61,12 @@ cloud-specific integration code in user workloads.
 - **Volume snapshots and cloning.** Confirmed by HostUp support (2026-12-18):
   no volume-level snapshot or clone operation exists; snapshots/backups are
   server-level only. Revisit once the API evolves.
-- **Online volume expansion — revised 2026-12-18.** Support initially said
-  expansion was unavailable, but a manual test disproved it:
-  `POST /api/v2/vps/{id}/actions/resize-disk` with a `diskId` grew an
-  attached 10 GiB volume disk to 11 GiB. Expansion is platform-supported;
-  whether it ships in v0 or as a fast follow-up is an open scope decision
-  (see work plan).
+- **Online volume expansion — deferred to a fast follow-up (decided
+  2026-12-18).** Support initially said expansion was unavailable, but a
+  manual test disproved it: `POST /api/v2/vps/{id}/actions/resize-disk`
+  with a `diskId` grew an attached 10 GiB volume disk to 11 GiB. Expansion
+  is platform-supported, but it is **not** part of v0.1 — it ships as a fast
+  follow-up (work-plan task 3.7). v0.1 covers provisioning/attach/stage only.
 - **Multi-attach / read-write-many volumes.** HostUp volumes attach to a single
   VPS, so volumes are `ReadWriteOnce` only.
 - **Filesystem-agnostic block passthrough.** The initial version targets
@@ -83,8 +83,8 @@ cloud-specific integration code in user workloads.
 | `DeleteVolume` | `DELETE /api/v2/volumes/{id}` (idempotent: succeed if already gone) |
 | `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` to the node's VPS + disk slot; verify via volume status / `GET /api/v2/vps/{id}/disks` |
 | `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach` keeping the volume; verify via volume state (idempotent) |
-| `ControllerExpandVolume` (candidate) | `POST /api/v2/vps/{vpsId}/actions/resize-disk` (diskId, sizeGb, incremental) |
-| `NodeExpandVolume` (candidate) | Grow the filesystem on the node (e.g. `resize2fs`) |
+| `ControllerExpandVolume` (deferred, post-v0.1) | `POST /api/v2/vps/{vpsId}/actions/resize-disk` (diskId, sizeGb, incremental) |
+| `NodeExpandVolume` (deferred, post-v0.1) | Grow the filesystem on the node (e.g. `resize2fs`) |
 | `NodeStageVolume` | Wait for the device to appear on the node; create filesystem if needed |
 | `NodePublishVolume` | Bind-mount the staged volume to the pod volume path |
 | `NodeUnstage/UnpublishVolume` | Unmount and clean up |
@@ -165,8 +165,10 @@ Answered:
    location, Älvsjö/Stockholm), no volume type or protocol choice; volume
    name is optional at creation (customer-settable per the create dialog)
    and immutable afterwards.
-4. **Expansion/snapshots:** confirmed not available for volumes. Out of scope
-   for v0 (see Non-goals).
+4. **Expansion/snapshots:** snapshots confirmed not available for volumes
+   (out of scope). Expansion was initially reported unavailable but a manual
+   test later disproved that; it is platform-supported and deferred to a fast
+   follow-up after v0.1 (see Non-goals and work-plan task 3.7).
 5. **Test environment:** no sandbox — "test keys" hit real services. E2E will
    run against a real account; volumes attach only to pay-as-you-go VPSes
    (test bed: `outpost.nlgd.se`), and volumes count toward the account storage

@@ -86,6 +86,12 @@ explicitly deferred with rationale.
 > disk from 10 to 11 GiB. Expansion moved from non-goal to open scope
 > decision (candidate task 3.7); snapshots remain out of scope.
 >
+> **Scope decision (2026-12-18): expansion is a fast follow-up after
+> v0.1, not part of the first release.** `ControllerExpandVolume` /
+> `NodeExpandVolume` + `external-resizer` (task 3.7) are deferred; v0.1
+> ships provisioning/attach/stage only. The resize-disk endpoint stays
+> documented so the follow-up can pick it up without re-research.
+>
 > A second volume sample confirmed the `available` status (post-detach
 > state), size tracking after resize, and state-dependent action gates.
 >
@@ -184,7 +190,7 @@ Goal: dynamic provisioning + attachment working against the fake API.
 | 3.4 | `ValidateVolumeCapabilities` | Advertise/verify RWO + filesystem only |
 | 3.5 | `ControllerPublish/UnpublishVolume` | Attach to the node's VPS (using Phase 0.2 mapping); job polling; idempotent unpublish |
 | 3.6 | Unit tests | Table-driven tests per RPC incl. retry/idempotency cases |
-| 3.7 | (Candidate) Expansion support | `ControllerExpandVolume` + `external-resizer` — pending scope decision (resize-disk confirmed working; see Phase 0 status) |
+| 3.7 | (Deferred) Expansion support | `ControllerExpandVolume` + `external-resizer` — **decided 2026-12-18: fast follow-up after v0.1, not in the first release.** resize-disk endpoint confirmed working; see Phase 0 status |
 | 3.8 | Volume identity token + verify-before-write | `volumeHandle` = id + PVC-derived name token; compare id/name/sizeGb before every mutation; fail-safe delete (mismatch → success + log/Event, never act) — required because IDs can be reused |
 | 3.9 | (Candidate) Reconciler | List volumes, match on token, compare with held PVs; detect reused-ID orphans |
 

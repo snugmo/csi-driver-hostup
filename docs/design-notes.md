@@ -29,9 +29,9 @@ reimplementing their logic:
 | `livenessprobe` | Health-checks the plugin containers |
 
 `external-resizer` sidecar: expansion is platform-supported (observed
-2026-12-18 via `resize-disk`); whether v0 includes
-`ControllerExpandVolume`/`NodeExpandVolume` is a scope decision — if
-included, add the resizer sidecar.
+2026-12-18 via `resize-disk`) but is **deferred to a fast follow-up after
+v0.1** (decided 2026-12-18), so v0.1 does not ship the resizer sidecar or
+`ControllerExpandVolume`/`NodeExpandVolume`. The follow-up will add both.
 
 ## Deployment model
 
@@ -378,12 +378,13 @@ Decided, based on HostUp support answers:
   resolving the node's public IP against `GET /api/v2/vps`.
 - **StorageClass parameters:** size only (10–1000 GB; step size unconfirmed).
   No region, zone, or volume type exists to expose.
-- **Expansion (scope decision pending):** platform supports disk growth via
-  `POST /api/v2/vps/{id}/actions/resize-disk` (observed 2026-12-18). If
-  included in v0: `external-resizer` sidecar; `ControllerExpandVolume`
-  maps to resize-disk (requires the diskId tracked at attach time);
-  `NodeExpandVolume` grows the filesystem; advertise the expansion
-  capability accordingly.
+- **Expansion (deferred to fast follow-up after v0.1, decided 2026-12-18):**
+  platform supports disk growth via `POST /api/v2/vps/{id}/actions/resize-disk`
+  (observed 2026-12-18), but v0.1 does not ship it. The follow-up will add the
+  `external-resizer` sidecar; `ControllerExpandVolume` maps to resize-disk
+  (requires the diskId tracked at attach time); `NodeExpandVolume` grows the
+  filesystem; advertise the expansion capability accordingly. v0.1 must NOT
+  advertise `MODIFY_VOLUME_ATTRS`/expansion capability so COs don't attempt it.
 - **Idempotency and identity strategy:** read `GET /api/v2/volumes/{id}`
   before mutating actions (HostUp does not document idempotent attach/detach,
   and IDs can be reused — see above). `CreateVolume` retries list volumes
