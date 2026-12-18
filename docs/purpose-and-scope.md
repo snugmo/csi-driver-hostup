@@ -76,10 +76,10 @@ cloud-specific integration code in user workloads.
 | CSI call | Driver behavior |
 |---|---|
 | `Identity` (probe/get info) | Report driver name, version, capabilities |
-| `CreateVolume` | `POST /api/v2/volumes` (10–1000 GB); poll `GET /api/v2/volumes/{id}` until settled |
+| `CreateVolume` | `POST /api/v2/volumes` (10–1000 GB, optional name); poll `GET /api/v2/volumes/{id}` until settled |
 | `DeleteVolume` | `DELETE /api/v2/volumes/{id}` (idempotent: succeed if already gone) |
 | `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` to the node's VPS + disk slot; verify via volume status / `GET /api/v2/vps/{id}/disks` |
-| `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach`, poll job (idempotent) |
+| `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach` keeping the volume; verify via volume state (idempotent) |
 | `NodeStageVolume` | Wait for the device to appear on the node; create filesystem if needed |
 | `NodePublishVolume` | Bind-mount the staged volume to the pod volume path |
 | `NodeUnstage/UnpublishVolume` | Unmount and clean up |
@@ -114,6 +114,12 @@ below (the device serial identifier is still unconfirmed).
   the disk when detaching — the platform can yank the device out from under a
   mounted filesystem. Unmount enforcement must live in the driver (standard
   CSI ordering: unpublish/unstage before controller-unpublish).
+- **No volume update operation.** The volume name is set at creation and
+  cannot be changed; the volume ID is the identity. Idempotent
+  `CreateVolume` must list volumes and match on name.
+- **Provisioning quota.** The account storage allowance (GB) is the
+  practical limit; per-server quota is readable via
+  `GET /api/v2/vps/{id}/storage-quota`. Surface quota errors clearly.
 - **Hotplug timing.** HostUp notes a VPS sometimes needs a restart before a
   new disk appears; a manual test (2026-12-18) showed immediate hotplug on
   a recent guest. The node plugin must still wait/retry rather than assume
@@ -139,9 +145,10 @@ Answered:
    slot-derived QEMU serial `drive-scsi{N}` (not volume-ID-derived), exact
    size match (10 GB → 10 GiB). HostUp's "restart sometimes needed" caveat
    did not reproduce. Details in design notes.
-3. **StorageClass parameters:** size (10–1000 GB, whole GB) is the main knob.
-   No region/zone (single location, Älvsjö/Stockholm), no volume type or
-   protocol choice; volume name is optional.
+3. **StorageClass parameters:** size (10–1000 GB; step size unconfirmed) is
+   the main knob. No region/zone (single location, Älvsjö/Stockholm), no
+   volume type or protocol choice; volume name is optional at creation and
+   immutable afterwards.
 4. **Expansion/snapshots:** confirmed not available for volumes. Out of scope
    for v0 (see Non-goals).
 5. **Test environment:** no sandbox — "test keys" hit real services. E2E will
@@ -151,18 +158,40 @@ Answered:
 6. **Driver name:** still open — proposal `csi.hostup.se` (reverse-DNS
    convention, e.g. `hostpath.csi.k8s.io`).
 
-Pending from HostUp staff (promised): field-level request/response schemas,
-error-code reference, serial/`by-id` confirmation, resize/snapshot roadmap.
+Second Q&A round (2026-12-18) added:
 
-New questions arising from the answers (follow-ups submitted):
+7. **Provisioning model:** unattached volumes are a real platform state
+   (`Unassigned`); detach can keep a disk as a volume. Whether
+   `POST /api/v2/volumes` accepts an omitted server is unconfirmed — top of
+   the staff list; fallbacks are `WaitForFirstConsumer` or create-then-detach.
+8. **Volume states:** creation phase → `Attached`; after detach →
+   `Unassigned`. Exact enum names and any error state pending staff.
+9. **Slots:** the attach slot is a caller-side choice; free slots are
+   knowable beforehand. Do not rely on the attach response; read
+   `GET /api/v2/vps/{id}/disks`.
+10. **Guest device correlation:** the platform displays the guest device
+    name (e.g. `sdb`) and disks carry a `diskName` identifier (also used in
+    `DELETE /api/v2/vps/{id}/disks/{diskName}`). Correlation strategy: slot
+    order first, size tiebreaker, serial/`by-id` as hardening.
+11. **Fixed-price pre-check:** `GET /api/v2/vps/{id}/details` reports action
+    gates — the documented "may this server do X" read.
+12. **No volume update operation.** Name is set at creation and immutable;
+    the volume `id` is the identity. Idempotent `CreateVolume` should list
+    volumes and match on name.
+13. **Limits:** the account storage allowance (GB) is the practical
+    provisioning limit; per-server quota via
+    `GET /api/v2/vps/{id}/storage-quota`; max disks per VPS undocumented;
+    1 GB step size unconfirmed.
+14. **Detach has no guest-side guard** — unmount-before-detach is the
+    driver's responsibility (confirmed).
 
-7. Can `POST /api/v2/volumes` provision a volume *without* a target server
-   (attach later), or does creation require the target VPS? Decides whether
-   provisioning can happen before scheduling or must use
-   `volumeBindingMode: WaitForFirstConsumer`.
-8. Volume status values, and exact error behavior for: attach while attached
-   elsewhere, occupied disk slot, attach to a fixed-price VPS, delete while
-   attached, repeat delete.
+Pending from HostUp staff: field-level request/response schemas, exact
+status enums, error-code reference, serial/`by-id` confirmation,
+resize/snapshot roadmap.
+
+Round-3 follow-ups submitted: disk-list fields and `diskName` format;
+size units (GB vs GiB) and step size; create-time name semantics
+(accepted/unique?); detach "keep as volume" default and parameter.
 
 ## References
 

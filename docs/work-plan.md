@@ -64,6 +64,12 @@ explicitly deferred with rationale.
 > API disk-name mapping pending). Pending: 0.1 field-level schemas and
 > error-code list (HostUp staff to send), 0.5 driver name. Follow-up
 > questions submitted to HostUp.
+>
+> Second support round (same day) confirmed the unattached-volume state
+> (`Unassigned`), caller-side slot selection, the `diskName` correlation
+> path, no volume update operation, and allowance-based limits. Remaining
+> pending: staff schemas/status enums/error codes/serial confirmation;
+> round-3 follow-ups submitted.
 
 ## Phase 1 — Project scaffolding
 

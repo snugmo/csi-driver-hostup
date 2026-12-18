@@ -53,8 +53,10 @@ unsupported.
 ### Provisioning
 
 1. `external-provisioner` observes a PVC and calls `CreateVolume`.
-2. Driver calls `POST /api/v2/volumes` with the requested size/parameters and
-   records the returned volume ID.
+2. Driver calls `POST /api/v2/volumes` with the requested size and a stable
+   name derived from the PVC identity (names are immutable; the volume ID
+   remains the identity). Retries list volumes and match on name before
+   creating.
 3. HostUp advises not to trust the create response: poll
    `GET /api/v2/volumes/{id}` until the volume settles.
 4. `CreateVolume` returns the volume ID as the volume handle.
@@ -62,10 +64,12 @@ unsupported.
 ### Attach
 
 1. Scheduler places a pod; `external-attacher` creates a `VolumeAttachment`.
-2. Driver calls `POST /api/v2/volumes/{id}/actions/attach` targeting the
-   node's VPS plus a disk slot, then verifies via
-   `GET /api/v2/volumes/{id}` / `GET /api/v2/vps/{id}/disks` (the action's
-   response/job shape is undocumented).
+2. Driver picks a free disk slot (caller-side choice; free slots are
+   knowable beforehand) and calls
+   `POST /api/v2/volumes/{id}/actions/attach` targeting the node's VPS,
+   then verifies via `GET /api/v2/volumes/{id}` and
+   `GET /api/v2/vps/{id}/disks` (the attach response is undocumented).
+   Pre-check server capability via action gates (`GET /api/v2/vps/{id}/details`).
 3. `ControllerPublishVolume` returns once the volume is attached.
 
 ### Node stage/publish
@@ -135,25 +139,41 @@ Decided, based on HostUp support answers:
   ID into the node plugin's configuration (per-node value keyed by the node
   name from the downward API, e.g. ConfigMap or node annotation); fallback is
   resolving the node's public IP against `GET /api/v2/vps`.
-- **StorageClass parameters:** size only (10–1000 GB, whole GB). No region,
-  zone, or volume type exists to expose.
+- **StorageClass parameters:** size only (10–1000 GB; step size unconfirmed).
+  No region, zone, or volume type exists to expose.
 - **No expansion support:** expansion does not exist in the API; no resizer
   sidecar, and unsupported capabilities are advertised as such.
 - **Idempotency strategy:** read `GET /api/v2/volumes/{id}` before mutating
-  actions (HostUp does not document idempotent attach/detach).
+  actions (HostUp does not document idempotent attach/detach). There is no
+  volume update operation and names are immutable, so `CreateVolume` retries
+  list volumes and match on the PVC-derived name; the volume ID is the only
+  identity.
+- **Slot carried in volume context:** API-disk ↔ guest-device correlation
+  uses slot order + exact-size tiebreaker (`diskName` from
+  `GET /api/v2/vps/{id}/disks` as the correlating identifier); carrying the
+  slot in the CSI volume context gives determinism.
+- **Server capability pre-check:** read action gates from
+  `GET /api/v2/vps/{id}/details` before attach (pay-as-you-go requirement
+  surfaces there).
+- **Node-plugin wait sized for the restart case:** hotplug delay is
+  intermittent (documented remedy is a VPS restart); wait/retry with a long
+  timeout rather than failing fast.
 - **Detach safety:** the platform performs no guest-side checks, so the
   driver must guarantee unmount-before-detach ordering (standard CSI flow).
 
 Still open:
 
-- **Device identification in the guest:** serial is slot-derived
-  (`drive-scsi{N}`), not volume-ID-derived (see "Guest-side observations"
-  above). Pending HostUp confirmation: whether `GET /api/v2/vps/{id}/disks`
-  disk names map to the guest serial, and whether the serial can include
-  the volume ID. Fallback: exact-size matching.
-- **Provisioning vs. scheduling:** whether `POST /api/v2/volumes` accepts a
-  target server at creation time or can provision unattached — decides
-  `volumeBindingMode` (Immediate vs. WaitForFirstConsumer).
+- **Device identification in the guest:** strategy settled — slot order
+  first, exact-size tiebreaker, `diskName` from `GET /api/v2/vps/{id}/disks`
+  as correlating identifier, serial/`by-id` as hardening once staff confirm
+  (serial is slot-derived `drive-scsi{N}`, not volume-ID-derived; see
+  "Guest-side observations"). Pending: exact `diskName` format and whether
+  it matches the guest device name.
+- **Provisioning vs. scheduling:** the platform supports unattached
+  (`Unassigned`) volumes, but whether `POST /api/v2/volumes` accepts an
+  omitted server is unconfirmed (top of staff list) — decides
+  `volumeBindingMode` (fallbacks: `WaitForFirstConsumer` or
+  create-then-detach).
 - Whether to support `LIST_VOLUMES`/`GET_CAPACITY` (useful for quota
   reporting and debugging).
 
