@@ -60,7 +60,9 @@ validation); see [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 - [CSI specification](https://github.com/containerstorageinterface/container-storage-interface/blob/master/spec/spec.md)
 - [kubernetes-csi/csi-driver-iscsi](https://github.com/kubernetes-csi/csi-driver-iscsi) — reference implementation for a similar block-storage driver
 - [HostUp API documentation](https://developer.hostup.se/llms.txt) — the HostUp REST API (base URL `https://cloud.hostup.se`)
+- [libdns-hostup](https://github.com/libdns/hostup) — MIT-licensed HostUp DNS client whose API core (auth, retry, RFC 7807 parsing) the `pkg/hostup/api` client is adapted from
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE).
+Apache License 2.0 — see [LICENSE](LICENSE). Portions adapted from the MIT-licensed
+libdns-hostup are attributed in [NOTICE](NOTICE).

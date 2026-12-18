@@ -1,10 +1,10 @@
 # Implementation Work Plan (DRAFT)
 
-> **Status:** Draft plan, no implementation started. Companion to
-> [purpose-and-scope.md](purpose-and-scope.md) and
-> [design-notes.md](design-notes.md). Task ordering reflects dependencies;
-> each phase lists its deliverable and acceptance criteria so progress can be
-> checked off.
+> **Status:** Phases 0–2 complete (research, scaffolding, API client); Phase 3
+> onward not started. Companion to [purpose-and-scope.md](purpose-and-scope.md)
+> and [design-notes.md](design-notes.md). Task ordering reflects dependencies;
+> each phase lists its deliverable and acceptance criteria, and completed
+> phases carry a dated status block so progress can be checked off.
 
 ## Guiding principles
 
@@ -151,6 +151,22 @@ Goal: dependable client for the volume endpoints; everything else depends on it.
 > volume endpoints are new (libdns does neither). Keep `pkg/hostup/api`
 > DNS-agnostic so it can later be extracted as a shared `hostup-api` module
 > for libdns-hostup and cert-manager-webhook-hostup (open item).
+
+> **Status (2026-12-18): complete.** `pkg/hostup/api` lands tasks 2.1–2.6:
+> a DNS-agnostic core client (Bearer auth, JSON, `WithBaseURL`/`WithHTTPClient`/
+> `WithRetry` options for tests), RFC 7807 `ProblemDetails` parsing with
+> `IsNotFound`/`IsConflict`/`IsRateLimited` helpers, volume CRUD +
+> attach/detach (cursor pagination with a repeated-cursor loop guard), the
+> `/vps/{id}/disks` reader, and job/volume-status pollers (`WaitForJob`,
+> `WaitForVolumeStatus`). Retry uses exponential backoff with jitter and
+> honours `Retry-After`; only idempotent methods are retried on 5xx; request
+> bodies are reconstructed via `GetBody`. Unit tests use `httptest` and cover
+> auth headers, 5xx/429 retry paths, body reconstruction, context cancellation,
+> error classification, pagination, and every volume/disk endpoint against
+> observed payloads. `gofmt`/`go vet`/`go test`/`-race` all green. Remaining
+> Phase 0.4 open item: create/attach response schema still unconfirmed by
+> staff (assumed direct volume object), so `CreateVolume` decoding may need a
+> revisit once the schema arrives.
 
 **Deliverable:** tested client package, no CSI dependencies.
 **Acceptance:** 100% of volume endpoints exercised in tests; error mapping
