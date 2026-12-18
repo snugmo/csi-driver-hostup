@@ -75,8 +75,11 @@ explicitly deferred with rationale.
 > `guestDevice` per disk (named `scsi{N}`) and `capacity.totalGb`, settling
 > device correlation and size units. The `/storage` endpoint (guest-agent
 > filesystem view, `guestAgentAvailable`) was also observed, enabling an
-> optional pre-detach safety check. Remaining round-3 items: name
-> semantics, detach default, step granularity, volume ↔ disk linkage.
+> optional pre-detach safety check. The volume object was also observed
+> (`attachedVpsId`, `status: attached`, `name`/`displayId`, action gates),
+> closing the volume ↔ VPS linkage question. Remaining round-3 items:
+> name granularity/uniqueness, detach default, step granularity,
+> disk-name ↔ slot confirmation.
 
 ## Phase 1 — Project scaffolding
 

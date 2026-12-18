@@ -187,6 +187,47 @@ Implications:
   on top of CSI's unpublish-before-detach ordering. Reliability/freshness of
   the agent data asked HostUp.
 
+## Volume API objects (observed 2026-12-18)
+
+`GET /api/v2/volumes` returns `{"data": [...], "hasMore": bool,
+"nextCursor": str|null}` (cursor pagination). Each volume object:
+
+```json
+{
+  "id": "vol_06h8hnpras7a6xhepkkn1kw2h8",
+  "displayId": "vm-11681-disk-3",
+  "name": "vm-11681-disk-3",
+  "sizeGb": 10,
+  "status": "attached",
+  "attachedVpsId": "vps_06eyv7ycnkvpp0tvcdw23nyghc",
+  "actions": {
+    "canAttach": {"allowed": true, "reason": null},
+    "canDetach": {"allowed": true, "reason": null},
+    "canDelete": {"allowed": false, "reason": "Detach this volume before deleting it."}
+  },
+  "createdAt": null
+}
+```
+
+Implications:
+
+- **Volume ↔ VPS linkage is authoritative**: `attachedVpsId` says which VPS
+  a volume is attached to; combined with that VPS's disks list the driver
+  can reach the `guestDevice`. The volume object does *not* name the
+  disk/slot, so with multiple volumes per VPS the driver must track the
+  slot chosen at attach (disk name `scsi{N}` ↔ slot N, cross-checked by
+  `sizeGb`) or diff the disks list across the attach.
+- **Status enum value confirmed**: `attached` (lowercase). Other states
+  (creation, `unassigned`, error) pending the staff schema.
+- **Names exist and are set by default** (`vm-11681-disk-3` pattern,
+  apparently `vm-{vpsNumber}-disk-{n}`); custom names and uniqueness
+  unconfirmed. `displayId` mirrors `name` here.
+- **Action gates on the volume** (`canAttach`/`canDetach`/`canDelete` with
+  reasons) — pre-check material; delete-while-attached is refused with an
+  explicit reason.
+- **Schema quirk**: `createdAt: null` despite the volume existing — treat
+  timestamps as unreliable until clarified.
+
 ## Security considerations
 
 - The API key grants significant account access; store only in a `Secret`,
@@ -222,6 +263,9 @@ Decided, based on HostUp support answers:
 - **Node-plugin wait sized for the restart case:** hotplug delay is
   intermittent (documented remedy is a VPS restart); wait/retry with a long
   timeout rather than failing fast.
+- **Volume state polling:** `GET /api/v2/volumes/{id}` exposes `status`
+  (observed: `attached`) and `attachedVpsId` — the driver's source of truth
+  for create/attach progress instead of trusting action responses.
 - **Optional pre-detach safety check:** consult
   `GET /api/v2/vps/{id}/storage` (`filesystems`, guest-agent derived) before
   detaching; if the volume's device still shows as mounted, fail/retry
@@ -233,10 +277,11 @@ Still open:
 
 - **Device identification in the guest:** resolved by direct observation —
   `GET /api/v2/vps/{id}/disks` reports `guestDevice` per disk named
-  `scsi{N}` (see "Disks API response" above); serial is `drive-` + name.
-  Remaining: how the driver learns volume ↔ disk linkage (the disks list
-  carries no volume ID) — check whether the volume object exposes
-  attachment details; otherwise track the slot chosen at attach.
+  `scsi{N}`, and the volume object exposes `attachedVpsId` + `status` (see
+  the two observation sections above). Remaining confirmation: that disk
+  name `scsi{N}` always equals slot N, and whether any field links
+  `vpsdisk_…` to `vol_…` (none observed); otherwise track the slot chosen
+  at attach.
 - **Provisioning vs. scheduling:** the platform supports unattached
   (`Unassigned`) volumes, but whether `POST /api/v2/volumes` accepts an
   omitted server is unconfirmed (top of staff list) — decides
