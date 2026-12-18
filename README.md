@@ -1,0 +1,53 @@
+# csi-driver-hostup
+
+> **Status: early skeleton.** This repository is being prepared. No code has been
+> implemented yet — see [docs/purpose-and-scope.md](docs/purpose-and-scope.md)
+> and [docs/design-notes.md](docs/design-notes.md) for draft documentation.
+
+A [Container Storage Interface (CSI)](https://kubernetes-csi.github.io/docs/)
+driver for [HostUp](https://cloud.hostup.se) block storage volumes, enabling
+Kubernetes clusters running on HostUp VPS instances to consume HostUp volumes as
+persistent volumes.
+
+With this driver, Kubernetes users can create, attach, mount, and delete HostUp
+volumes through standard Kubernetes primitives (`PersistentVolumeClaim`,
+`StorageClass`) without writing any cloud-specific integration themselves.
+
+## Planned features
+
+The driver is intended to support (draft scope, subject to change):
+
+- Dynamic provisioning of HostUp volumes (`CreateVolume` / `DeleteVolume`)
+- Volume attachment to nodes (`ControllerPublishVolume` /
+  `ControllerUnpublishVolume`)
+- Volume staging and publishing on nodes (`NodeStageVolume`,
+  `NodePublishVolume`, and their `Unstage`/`Unpublish` counterparts)
+
+Out of scope for the initial version (see the scope doc for rationale):
+volume snapshots, cloning, and online expansion.
+
+## Repository layout
+
+```
+.
+├── cmd/                  # Command-line entry points (driver binaries)
+├── pkg/                  # Driver implementation packages
+├── deploy/               # Kubernetes manifests (RBAC, CSIDriver, workloads)
+├── docs/                 # Documentation (purpose, scope, design notes)
+├── test/                 # Tests (unit and e2e)
+└── hack/                 # Build and development scripts
+```
+
+The layout follows the conventions used by the official Kubernetes CSI drivers,
+e.g. [kubernetes-csi/csi-driver-iscsi](https://github.com/kubernetes-csi/csi-driver-iscsi).
+
+## References
+
+- [Kubernetes CSI documentation](https://kubernetes-csi.github.io/docs/)
+- [CSI specification](https://github.com/containerstorageinterface/container-storage-interface/blob/master/spec/spec.md)
+- [kubernetes-csi/csi-driver-iscsi](https://github.com/kubernetes-csi/csi-driver-iscsi) — reference implementation for a similar block-storage driver
+- [HostUp API documentation](https://developer.hostup.se/llms.txt) — the HostUp REST API (base URL `https://cloud.hostup.se`)
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

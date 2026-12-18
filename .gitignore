@@ -1,0 +1,21 @@
+# Binaries and build output
+bin/
+_output/
+dist/
+*.test
+*.out
+
+# Go workspace / vendoring
+vendor/
+go.work
+go.work.sum
+
+# Editors and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local environment / secrets
+.env
+*.local.yaml
