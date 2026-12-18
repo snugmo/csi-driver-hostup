@@ -259,11 +259,45 @@ Additional findings:
 - **`createdAt` populated** (ISO 8601 UTC) — the earlier `null` was an
   anomaly (sync lag or creation-path difference; asked HostUp).
 - **Default name for kept disks**: `Disk from VM {n}` — names can be
-  platform-generated. Caveat: this sample's `id` matches the first sample's
-  exactly despite being described as a different volume; if it is the same
-  volume, detach-keep renamed it, contradicting the "names are immutable"
-  claim — to be confirmed. Either way, name-based idempotency matching
-  must tolerate platform-changed names.
+  platform-generated. The `id` match with the first sample is explained by
+  ID reuse (see next section): the samples were different records, not one
+  renamed volume, so the "names are immutable" claim stands.
+
+## Volume ID reuse (confirmed 2026-12-18)
+
+**Volume IDs can be recycled.** A deleted volume's ID
+(`vol_06h8hnpras7a6xhepkkn1kw2h8`) was observed on a later, unrelated
+13 GiB volume; the support agent confirmed the mechanism is possible and
+has staff verify against their records (recycled identifier vs. same record
+at different times — the user's own deletion history makes recycling the
+working explanation).
+
+Treat every ID as untrustworthy until proven otherwise: an ID recorded at
+create can later address a different volume with different data. The
+destructive case is any call taking only an ID — `DeleteVolume` and detach
+above all, since a stale ID from driver state can point at a live volume
+belonging to another PVC.
+
+Design consequences (per support guidance):
+
+1. **Identity token, not ID alone.** If `POST /api/v2/volumes` accepts a
+   custom name (round-3 Q2 — now security-critical), set an immutable
+   PVC-derived token as the volume name and make the CSI `volumeHandle`
+   carry `id + token`, so a swapped record is detectable on the next read.
+2. **Read before write.** Every attach/detach/resize/delete fetches the
+   volume first and compares `id`, name token, and `sizeGb` with the
+   recorded attributes. Mismatch → stop, never act.
+3. **Fail-safe delete.** Not-found → success (CSI idempotency). Exists but
+   mismatched → never delete; return success (avoid provisioner retry
+   loops), log loudly, and surface for manual review (e.g. Kubernetes
+   Event).
+4. **Reconcile against the cluster.** Periodically list volumes, match on
+   the naming token, and compare with held PVs; a reused ID shows up as an
+   orphan with an unfamiliar token instead of silently passing.
+
+If custom names turn out to be unsupported, an alternative token carrier is
+needed (a `sizeGb` + `attachedVpsId` fingerprint is weaker); Q2's answer
+decides the handle format.
 
 ## Disk resize / expansion (observed 2026-12-18)
 
@@ -311,11 +345,12 @@ Decided, based on HostUp support answers:
   maps to resize-disk (requires the diskId tracked at attach time);
   `NodeExpandVolume` grows the filesystem; advertise the expansion
   capability accordingly.
-- **Idempotency strategy:** read `GET /api/v2/volumes/{id}` before mutating
-  actions (HostUp does not document idempotent attach/detach). There is no
-  volume update operation and names are immutable, so `CreateVolume` retries
-  list volumes and match on the PVC-derived name; the volume ID is the only
-  identity.
+- **Idempotency and identity strategy:** read `GET /api/v2/volumes/{id}`
+  before mutating actions (HostUp does not document idempotent attach/detach,
+  and IDs can be reused — see above). `CreateVolume` retries list volumes
+  and match on the PVC-derived name token; the volume handle carries
+  `id + token` so a swapped record is detectable; mismatched records are
+  never mutated or deleted.
 - **Device correlation via `guestDevice`:** the disks list reports the
   in-guest device path per disk (observed 2026-12-18); after attach, the
   driver matches the disk for the slot it chose and uses `guestDevice`.

@@ -88,6 +88,10 @@ explicitly deferred with rationale.
 >
 > A second volume sample confirmed the `available` status (post-detach
 > state), size tracking after resize, and state-dependent action gates.
+>
+> Support chat confirmed volume IDs can be REUSED (a deleted volume's ID
+> reappeared on a new volume); identity-token mitigations added as tasks
+> 3.8/3.9; staff verifying the mechanism against their records.
 
 ## Phase 1 — Project scaffolding
 
@@ -135,6 +139,8 @@ Goal: dynamic provisioning + attachment working against the fake API.
 | 3.5 | `ControllerPublish/UnpublishVolume` | Attach to the node's VPS (using Phase 0.2 mapping); job polling; idempotent unpublish |
 | 3.6 | Unit tests | Table-driven tests per RPC incl. retry/idempotency cases |
 | 3.7 | (Candidate) Expansion support | `ControllerExpandVolume` + `external-resizer` — pending scope decision (resize-disk confirmed working; see Phase 0 status) |
+| 3.8 | Volume identity token + verify-before-write | `volumeHandle` = id + PVC-derived name token; compare id/name/sizeGb before every mutation; fail-safe delete (mismatch → success + log/Event, never act) — required because IDs can be reused |
+| 3.9 | (Candidate) Reconciler | List volumes, match on token, compare with held PVs; detect reused-ID orphans |
 
 **Deliverable:** controller-side CSI surface functional against fake API.
 **Acceptance:** a scripted CSI client can create → attach → detach → delete a
@@ -200,6 +206,9 @@ environment from Phase 0.6.
   messages, or CSI volume context.
 - **Idempotency:** every mutating RPC must be safe to retry (CSI requirement);
   tests in Phases 3–4 must cover it explicitly.
+- **ID reuse:** HostUp volume IDs can be recycled; identity = ID + name
+  token, verified on every operation (task 3.8). Mismatched records are
+  never mutated or deleted.
 - **Rate limits:** poll budgets and backoff designed in Phase 2, verified in
   Phase 6.3 — not bolted on later.
 - **Observability:** structured logging from Phase 1; consider metrics

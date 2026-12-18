@@ -120,8 +120,13 @@ below (the device serial identifier is still unconfirmed).
   mounted filesystem. Unmount enforcement must live in the driver (standard
   CSI ordering: unpublish/unstage before controller-unpublish).
 - **No volume update operation.** The volume name is set at creation and
-  cannot be changed; the volume ID is the identity. Idempotent
-  `CreateVolume` must list volumes and match on name.
+  cannot be changed; idempotent `CreateVolume` must list volumes and match
+  on name.
+- **Volume IDs can be reused.** A deleted volume's ID was observed on a
+  later unrelated volume (2026-12-18). The driver must never act on an ID
+  alone: carry an identity token in the volume name/handle, verify
+  attributes before every mutation, and fail safe on mismatch. See design
+  notes.
 - **Provisioning quota.** The account storage allowance (GB) is the
   practical limit; per-server quota is readable via
   `GET /api/v2/vps/{id}/storage-quota`. Surface quota errors clearly.
