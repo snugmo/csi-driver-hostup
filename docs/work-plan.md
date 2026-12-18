@@ -141,6 +141,17 @@ Goal: dependable client for the volume endpoints; everything else depends on it.
 | 2.5 | Rate-limit awareness | Respect 429/retry hints; budget-aware polling (300 req/5 min) |
 | 2.6 | Unit tests | `httptest`-based fake server covering success, 404, 409, 429, job failure paths |
 
+> **Reuse note (2026-12-18):** `/projects/libdns-hostup` (MIT, same author)
+> already contains a tested HostUp v2 client core: RFC 7807
+> `ProblemDetails` parsing, retry loop with 429/`Retry-After` handling and
+> request-body reconstruction, cursor pagination (`hasMore`/`nextCursor`,
+> same envelope as the volume list), and a read cache. Adapt those patterns
+> (keeping MIT attribution) instead of reinventing; upgrade the linear
+> backoff to exponential + jitter per support advice. Job polling and all
+> volume endpoints are new (libdns does neither). Keep `pkg/hostup/api`
+> DNS-agnostic so it can later be extracted as a shared `hostup-api` module
+> for libdns-hostup and cert-manager-webhook-hostup (open item).
+
 **Deliverable:** tested client package, no CSI dependencies.
 **Acceptance:** 100% of volume endpoints exercised in tests; error mapping
 documented in package doc.

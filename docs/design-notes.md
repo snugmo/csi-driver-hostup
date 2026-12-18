@@ -343,6 +343,24 @@ of exactly N GiB. Driver rule (now support-endorsed): take capacity from the gue
 count (statfs/blockdev) for `NodeGetVolumeStats` and PV capacity — never
 `sizeGb × 1000³`; use `sizeGb` only in provisioning requests.
 
+## Relationship to other HostUp repos
+
+Two sibling projects already talk to the HostUp v2 API:
+
+- **libdns-hostup** (`github.com/libdns/hostup`, MIT): DNS record provider
+  with a solid client core in `client.go` — RFC 7807 `ProblemDetails`
+  parsing, 3-attempt retry with 429/`Retry-After` handling, request-body
+  reconstruction for retries, cursor pagination (`hasMore`/`nextCursor`,
+  the same envelope as the volume list), and a zone-read cache. Reuse these
+  patterns in `pkg/hostup/api` (attribution required). It has no job
+  polling — that part is new here.
+- **cert-manager-webhook-hostup** (Apache 2.0): webhook with its own
+  minimal inline API client (no retry/429 handling).
+
+Open item: extract a shared `hostup-api` module (client core: auth, errors,
+retry, pagination, jobs) that all three repos could depend on. Phase 2
+keeps `pkg/hostup/api` DNS-agnostic so extraction stays easy.
+
 ## Security considerations
 
 - The API key grants significant account access; store only in a `Secret`,
