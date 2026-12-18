@@ -196,14 +196,14 @@ Pending from HostUp staff: field-level request/response schemas, exact
 status enums, error-code reference, serial/`by-id` confirmation,
 resize/snapshot roadmap.
 
-Round 3: disk-list fields, size units, and the volume object (with
-`attachedVpsId`/`status`/action gates) answered empirically (see design
-notes), plus a manual disk resize proving expansion works. Remaining
-follow-ups: size step granularity, custom names and uniqueness at
-creation, detach "keep as volume" default and parameter, disk-name ↔ slot
-confirmation, `resize-disk` semantics (`incremental`, bounds; guest-side
-visibility already confirmed via kernel log), and the reliability/freshness
-of the guest-agent data behind `/storage`.
+Round 3: disk-list fields, size units, the volume object (`attachedVpsId`,
+`status` — observed `attached` and `available` — action gates), a manual
+disk resize proving expansion works, and immediate guest capacity-change
+pickup all answered empirically (see design notes). Remaining follow-ups:
+size step granularity, custom names and uniqueness at creation, detach
+"keep as volume" default and parameter, disk-name ↔ slot confirmation,
+`resize-disk` `incremental` semantics and bounds, and the reliability/
+freshness of the guest-agent data behind `/storage`.
 
 ## References
 

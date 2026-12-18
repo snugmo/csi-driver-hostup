@@ -85,6 +85,9 @@ explicitly deferred with rationale.
 > available: `POST /vps/{id}/actions/resize-disk` grew an attached volume
 > disk from 10 to 11 GiB. Expansion moved from non-goal to open scope
 > decision (candidate task 3.7); snapshots remain out of scope.
+>
+> A second volume sample confirmed the `available` status (post-detach
+> state), size tracking after resize, and state-dependent action gates.
 
 ## Phase 1 — Project scaffolding
 

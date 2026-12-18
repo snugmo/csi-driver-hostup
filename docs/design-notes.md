@@ -229,6 +229,42 @@ Implications:
 - **Schema quirk**: `createdAt: null` despite the volume existing — treat
   timestamps as unreliable until clarified.
 
+A second sample (after a 11→13 GiB resize and detach "keep as volume"):
+
+```json
+{
+  "id": "vol_06h8hnpras7a6xhepkkn1kw2h8",
+  "displayId": "Disk from VM 19400",
+  "name": "Disk from VM 19400",
+  "sizeGb": 13,
+  "status": "available",
+  "attachedVpsId": null,
+  "actions": {
+    "canAttach": {"allowed": true, "reason": null},
+    "canDetach": {"allowed": false, "reason": "Volume is not currently attached to a VPS."},
+    "canDelete": {"allowed": true, "reason": null}
+  },
+  "createdAt": "2026-12-18T11:40:05.455Z"
+}
+```
+
+Additional findings:
+
+- **`status: "available"`** — second confirmed enum value (the client-area
+  "Unassigned"); this is the state to wait for after detach.
+- **The volume tracks the disk size** (`sizeGb: 13` after a +2 GiB
+  resize): the `vol_…` object reflects resizes.
+- **Action gates flip with state** (`canDetach` false with a reason when
+  unattached; `canDelete` true) — usable as pre-checks.
+- **`createdAt` populated** (ISO 8601 UTC) — the earlier `null` was an
+  anomaly (sync lag or creation-path difference; asked HostUp).
+- **Default name for kept disks**: `Disk from VM {n}` — names can be
+  platform-generated. Caveat: this sample's `id` matches the first sample's
+  exactly despite being described as a different volume; if it is the same
+  volume, detach-keep renamed it, contradicting the "names are immutable"
+  claim — to be confirmed. Either way, name-based idempotency matching
+  must tolerate platform-changed names.
+
 ## Disk resize / expansion (observed 2026-12-18)
 
 Contrary to the initial support answer, volume-backed disks can be grown:
