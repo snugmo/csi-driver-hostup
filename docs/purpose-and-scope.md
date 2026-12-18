@@ -201,9 +201,9 @@ Round 3: disk-list fields, size units, and the volume object (with
 notes), plus a manual disk resize proving expansion works. Remaining
 follow-ups: size step granularity, custom names and uniqueness at
 creation, detach "keep as volume" default and parameter, disk-name ↔ slot
-confirmation, `resize-disk` semantics (`incremental`, bounds,
-guest-side visibility), and the reliability/freshness of the guest-agent
-data behind `/storage`.
+confirmation, `resize-disk` semantics (`incremental`, bounds; guest-side
+visibility already confirmed via kernel log), and the reliability/freshness
+of the guest-agent data behind `/storage`.
 
 ## References
 

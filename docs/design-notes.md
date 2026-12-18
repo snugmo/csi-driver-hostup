@@ -241,10 +241,16 @@ synchronously (no job observed) and the disks list updated immediately.
 This explains the `canExpand: true` action gate on volume-backed disks;
 the initial "no volume resize" answer was wrong.
 
+**Guest-side visibility confirmed:** the kernel log shows the resize was
+picked up immediately — `sd` reported "Capacity data has changed" and
+revalidated `sdb` from 20971520 to 23068672 sectors (10 → 11 GiB) with no
+rescan or restart. `NodeExpandVolume` therefore only needs to grow the
+filesystem; the block-device size is trustworthy right after
+`ControllerExpandVolume`.
+
 Open semantics: meaning of `incremental` (delta vs absolute size), size
-bounds/step for resize, whether the guest kernel picks up the new capacity
-immediately (vs. needing a rescan/restart), and whether the `vol_…` object
-reflects the new size.
+bounds/step for resize, and whether the `vol_…` object reflects the new
+size.
 
 ## Security considerations
 
