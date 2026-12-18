@@ -28,7 +28,7 @@ volume snapshots, cloning, and online expansion.
 
 ## Repository layout
 
-```
+```text
 .
 ├── cmd/                  # Command-line entry points (driver binaries)
 ├── pkg/                  # Driver implementation packages
