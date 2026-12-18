@@ -97,8 +97,8 @@ explicitly deferred with rationale.
 > custom names customer-settable; detach keeps the volume by default (and
 > the disk-delete endpoint is off-limits); incremental = delta; guest agent
 > usable as a blocking signal only; createdAt unreliable. Size units
-> (decimal GB vs GiB) remain open with conflicting evidence — decisive test
-> identified (sector count of the 13 GB volume's device).
+> resolved: `sizeGb` counts binary GiB (13 GB volume showed exactly
+> 27,262,976 sectors; support's decimal claim was wrong).
 
 ## Phase 1 — Project scaffolding
 

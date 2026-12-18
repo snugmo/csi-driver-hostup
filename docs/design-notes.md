@@ -327,15 +327,15 @@ pay-as-you-go draws on the account storage allowance; the `vol_…` object
 reflects the new size. Remaining: whether resize is capped at the 1000 GB
 volume maximum (unconfirmed; staff).
 
-**Size units — open, conflicting evidence.** Creation accepted an odd whole
-size (13), so granularity is whole GB with no step. But whether `sizeGb`
-counts decimal GB or binary GiB is unresolved: our first volume (size 10)
-showed exactly 10 GiB (20,971,520 sectors), implying binary; support claims
-`sizeGb` is decimal (13 GB ≈ 12.1 GiB in-guest), which would make the 13 GB
-volume's device 25,390,625 sectors rather than 27,262,976 (13 GiB).
-Decisive test: attach the 13 GB volume and read the device sector count.
-Driver rule either way: take capacity from the guest (statfs/blockdev) for
-`NodeGetVolumeStats`; use `sizeGb` only in provisioning requests.
+**Size units — resolved 2026-12-18: `sizeGb` counts binary GiB.** Creation
+accepted odd whole sizes (no step), and the decisive test settled units:
+the 13 GB volume's device showed exactly 27,262,976 sectors
+(13,958,641,152 bytes = 13 GiB), not 25,390,625 (13 GB decimal). Support's
+decimal claim was wrong; consistent with earlier samples (size 10 → exactly
+20,971,520 sectors; +1 resize → exactly +1 GiB). Rule: `sizeGb` N ⇒ device
+of exactly N GiB. Driver rule kept regardless: take capacity from the guest
+(statfs/blockdev) for `NodeGetVolumeStats`; use `sizeGb` only in
+provisioning requests.
 
 ## Security considerations
 

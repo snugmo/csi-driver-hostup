@@ -156,11 +156,11 @@ Answered:
    size match (10 GB → 10 GiB). HostUp's "restart sometimes needed" caveat
    did not reproduce. Details in design notes.
 3. **StorageClass parameters:** size is the main knob — whole-GB integers
-   10–1000 confirmed (odd-size test); whether `sizeGb` counts decimal GB or
-   GiB is under verification (conflicting evidence; see design notes). No
-   region/zone (single location, Älvsjö/Stockholm), no volume type or
-   protocol choice; volume name is optional at creation (customer-settable
-   per the create dialog) and immutable afterwards.
+   10–1000 confirmed (odd-size test); `sizeGb` counts binary GiB
+   (decisive test: 13 → exactly 27,262,976 sectors). No region/zone (single
+   location, Älvsjö/Stockholm), no volume type or protocol choice; volume
+   name is optional at creation (customer-settable per the create dialog)
+   and immutable afterwards.
 4. **Expansion/snapshots:** confirmed not available for volumes. Out of scope
    for v0 (see Non-goals).
 5. **Test environment:** no sandbox — "test keys" hit real services. E2E will
@@ -211,10 +211,10 @@ documented layout; `incremental` behaves as a delta; disks grow only; guest
 agent supported but freshness undocumented (usable as a blocking signal
 only); `createdAt` unreliable (keep our own stamp). ID reuse confirmed in
 the user's own records (deleted volume's ID on a new live volume); staff
-verifying. Remaining: staff schemas (name field/uniqueness, status enums,
-error codes), incremental streaming confirmation, resize 1000 GB cap, and
-the decimal-vs-binary size-unit resolution (decisive test: sector count of
-the 13 GB volume's device).
+verifying. Size units resolved: `sizeGb` counts binary GiB (13 GB volume →
+exactly 27,262,976 sectors; support's decimal claim was wrong). Remaining:
+staff schemas (name field/uniqueness, status enums, error codes),
+incremental streaming confirmation, and the resize 1000 GB cap.
 
 ## References
 
