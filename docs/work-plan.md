@@ -122,6 +122,12 @@ Goal: buildable, testable Go project with CI.
 **Acceptance:** binary runs locally and fails fast with a clear message about
 missing configuration.
 
+> **Status (2026-12-18): complete.** go.mod (Go 1.27, stdlib-only), entry
+> point with flag validation + unit tests, Makefile (build/test/lint/fmt/
+> image stub), GitHub Actions CI (gofmt + vet + build + test),
+> CONTRIBUTING.md. Acceptance verified locally: binary exits 2 with clear
+> messages on missing configuration. CI greenness pending first push.
+
 ## Phase 2 — HostUp API client (`pkg/hostup/api`)
 
 Goal: dependable client for the volume endpoints; everything else depends on it.

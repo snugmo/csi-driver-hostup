@@ -41,6 +41,19 @@ volume snapshots, cloning, and online expansion.
 The layout follows the conventions used by the official Kubernetes CSI drivers,
 e.g. [kubernetes-csi/csi-driver-iscsi](https://github.com/kubernetes-csi/csi-driver-iscsi).
 
+## Building
+
+Requires Go 1.27+:
+
+```sh
+make build   # produces bin/csi-hostupplugin
+make test    # run tests
+make lint    # gofmt check + go vet
+```
+
+The binary is currently a scaffolding entry point (flag parsing and
+validation); see [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
 ## References
 
 - [Kubernetes CSI documentation](https://kubernetes-csi.github.io/docs/)
