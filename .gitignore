@@ -5,6 +5,20 @@ dist/
 *.test
 *.out
 
+# Coverage / profiling artifacts
+*.coverprofile
+coverage.html
+coverage.txt
+coverage.xml
+profile.cov
+
+# Compiled objects for other platforms (defensive)
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
 # Go workspace / vendoring
 vendor/
 go.work
