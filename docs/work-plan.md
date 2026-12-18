@@ -54,6 +54,15 @@ answers, plus a short decision record for 0.2 and 0.3.
 **Acceptance:** every open question in purpose-and-scope.md is answered or
 explicitly deferred with rationale.
 
+> **Status (2026-12-18):** First HostUp support Q&A round completed; answers
+> recorded in purpose-and-scope.md. Answered: 0.2 (no metadata service; inject
+> the VPS ID into node plugin config), 0.4 (no volume expansion/snapshots —
+> confirmed), 0.6 (no sandbox; test on a real account; volumes attach only to
+> pay-as-you-go VPSes). Partially answered: 0.3 (device naming known —
+> `/dev/sdb` onward via virtio-scsi; serial/`by-id` unconfirmed; hotplug can
+> be delayed). Pending: 0.1 field-level schemas and error-code list (HostUp
+> staff to send), 0.5 driver name. Follow-up questions submitted to HostUp.
+
 ## Phase 1 — Project scaffolding
 
 Goal: buildable, testable Go project with CI.

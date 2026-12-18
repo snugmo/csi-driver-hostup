@@ -58,11 +58,12 @@ cloud-specific integration code in user workloads.
 
 ## Non-goals (initial version)
 
-- **Volume snapshots and cloning.** The public HostUp volume API does not
-  (currently) expose snapshot endpoints; VPS-level snapshots exist but are a
-  different resource. Revisit once the API evolves.
-- **Online volume expansion.** No expansion endpoint was found in the public
-  API at the time of writing; needs verification.
+- **Volume snapshots and cloning.** Confirmed by HostUp support (2026-12-18):
+  no volume-level snapshot or clone operation exists; snapshots/backups are
+  server-level only. Revisit once the API evolves.
+- **Online volume expansion.** Confirmed by HostUp support (2026-12-18): no
+  volume resize operation exists (disk resize applies only to a VPS's own
+  system disks). Advertise expansion as unsupported.
 - **Multi-attach / read-write-many volumes.** HostUp volumes attach to a single
   VPS, so volumes are `ReadWriteOnce` only.
 - **Filesystem-agnostic block passthrough.** The initial version targets
@@ -75,47 +76,86 @@ cloud-specific integration code in user workloads.
 | CSI call | Driver behavior |
 |---|---|
 | `Identity` (probe/get info) | Report driver name, version, capabilities |
-| `CreateVolume` | `POST /api/v2/volumes`, poll job until completed |
+| `CreateVolume` | `POST /api/v2/volumes` (10–1000 GB); poll `GET /api/v2/volumes/{id}` until settled |
 | `DeleteVolume` | `DELETE /api/v2/volumes/{id}` (idempotent: succeed if already gone) |
-| `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` to the node's VPS, poll job |
+| `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` to the node's VPS + disk slot; verify via volume status / `GET /api/v2/vps/{id}/disks` |
 | `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach`, poll job (idempotent) |
 | `NodeStageVolume` | Wait for the device to appear on the node; create filesystem if needed |
 | `NodePublishVolume` | Bind-mount the staged volume to the pod volume path |
 | `NodeUnstage/UnpublishVolume` | Unmount and clean up |
 
-How the driver learns the device name on the node (and how it maps a Kubernetes
-node to a HostUp VPS ID) is an **open question** — see below.
+Node → VPS mapping and on-node device discovery were the main unknowns here;
+first-round answers from HostUp support are recorded under "Open questions"
+below (the device serial identifier is still unconfirmed).
 
 ## Constraints and considerations
 
 - **Rate limits.** ~300 API requests per 5 minutes per key. The driver must be
   frugal: cache volume state, avoid polling storms, and back off on 429s.
-- **Asynchronous operations.** Attach/detach (and likely create/delete) are
-  jobs; the driver must poll `GET /api/jobs/{jobId}` with sensible
-  timeouts and propagate progress to CSI callers.
-- **Authentication.** The API key is a powerful credential. It should be
-  scoped to the minimum privileges needed (volume management), delivered via a
-  Kubernetes `Secret`, and never logged.
+- **Asynchronous operations.** Actions are asynchronous, but HostUp advises
+  polling `GET /api/v2/volumes/{id}` (and `GET /api/v2/vps/{id}/disks`)
+  rather than trusting action responses; the job endpoint
+  (`GET /api/jobs/{jobId}`) is a secondary mechanism. The driver must poll
+  with sensible timeouts and propagate progress to CSI callers.
+- **Authentication and scopes.** The API key is a powerful credential.
+  Required scopes: `read:vm` (list/get), `write:storage` (create/delete), and
+  `write:vm` + `write:storage` (attach/detach). There is no volumes-only
+  scope; narrow keys with IP restrictions and an expiry date instead. Deliver
+  the key via a Kubernetes `Secret` and never log it.
 - **Idempotency.** CSI requires `CreateVolume` (with the same name/parameters)
   and delete/unpublish operations to be safe to retry. HostUp's job model and
   stable error codes help here, but the mapping must be designed carefully.
 - **Single-node semantics.** Volumes can only be attached to one VPS at a
-  time; the driver must reject or queue conflicting attach requests.
+  time; moving a volume is detach-then-attach. Attaching while the volume is
+  attached elsewhere is not a move (exact API behavior/error undocumented).
+- **Pay-as-you-go only.** Volumes attach only to pay-as-you-go VPSes; the
+  driver should pre-check and fail with a clear message otherwise.
+- **Detach is unguarded.** HostUp does not check whether the guest is using
+  the disk when detaching — the platform can yank the device out from under a
+  mounted filesystem. Unmount enforcement must live in the driver (standard
+  CSI ordering: unpublish/unstage before controller-unpublish).
+- **Hotplug may be delayed.** A newly attached disk does not always appear
+  immediately; HostUp notes the VPS sometimes needs a restart. The node
+  plugin must wait and retry rather than assume immediate appearance.
+- **VirtIO SCSI devices.** System disk is `/dev/sda`; volumes surface as
+  `/dev/sdb` onward (virtio-scsi-single, one controller per disk). Whether a
+  stable serial/`by-id` identifier exists is unconfirmed.
 
-## Open questions
+## Open questions (updated 2026-12-18 after HostUp support Q&A)
 
-1. How does a Kubernetes node map to a HostUp VPS ID? (Node name metadata?
-   provider ID? configuration?)
-2. After `attach`, what device path or symlink appears on the node, and how
-   long does it take?
-3. Does the volume API support sizing tiers, filesystem selection, or region
-   parameters that should be surfaced as `StorageClass` parameters?
-4. Is volume expansion available anywhere in the API (possibly under a
-   different endpoint)?
-5. Is there a sandbox/test environment or a read-only API key scope suitable
-   for e2e testing?
-6. What driver name should be used? Proposal: `csi.hostup.se` (following the
-   reverse-DNS convention of upstream drivers such as `hostpath.csi.k8s.io`).
+Answered:
+
+1. **Node → VPS mapping:** no guest metadata service exists in the v2 API.
+   Recommended: inject the VPS ID into the node plugin configuration (per-node
+   value); fallback is resolving the node's public IP against
+   `GET /api/v2/vps`. See design notes.
+2. **Device path:** VirtIO SCSI; system disk `/dev/sda`, volumes appear as
+   `/dev/sdb` onward. Hotplug can be delayed — the VPS sometimes needs a
+   restart before a new disk shows up. Serial/`by-id` identifier unconfirmed.
+3. **StorageClass parameters:** size (10–1000 GB, whole GB) is the main knob.
+   No region/zone (single location, Älvsjö/Stockholm), no volume type or
+   protocol choice; volume name is optional.
+4. **Expansion/snapshots:** confirmed not available for volumes. Out of scope
+   for v0 (see Non-goals).
+5. **Test environment:** no sandbox — "test keys" hit real services. E2E will
+   run against a real account; volumes attach only to pay-as-you-go VPSes
+   (test bed: `outpost.nlgd.se`), and volumes count toward the account storage
+   allowance.
+6. **Driver name:** still open — proposal `csi.hostup.se` (reverse-DNS
+   convention, e.g. `hostpath.csi.k8s.io`).
+
+Pending from HostUp staff (promised): field-level request/response schemas,
+error-code reference, serial/`by-id` confirmation, resize/snapshot roadmap.
+
+New questions arising from the answers (follow-ups submitted):
+
+7. Can `POST /api/v2/volumes` provision a volume *without* a target server
+   (attach later), or does creation require the target VPS? Decides whether
+   provisioning can happen before scheduling or must use
+   `volumeBindingMode: WaitForFirstConsumer`.
+8. Volume status values, and exact error behavior for: attach while attached
+   elsewhere, occupied disk slot, attach to a fixed-price VPS, delete while
+   attached, repeat delete.
 
 ## References
 
