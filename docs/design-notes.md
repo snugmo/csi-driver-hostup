@@ -257,7 +257,9 @@ Additional findings:
 - **Action gates flip with state** (`canDetach` false with a reason when
   unattached; `canDelete` true) — usable as pre-checks.
 - **`createdAt` populated** (ISO 8601 UTC) — the earlier `null` was an
-  anomaly (sync lag or creation-path difference; asked HostUp).
+  anomaly (asked HostUp, unresolved). Do not use `createdAt` for
+  ordering/retention/expiry; keep our own creation stamp in the CSI volume
+  context.
 - **Default name for kept disks**: `Disk from VM {n}` — names can be
   platform-generated. The `id` match with the first sample is explained by
   ID reuse (see next section): the samples were different records, not one
@@ -267,10 +269,10 @@ Additional findings:
 
 **Volume IDs can be recycled.** A deleted volume's ID
 (`vol_06h8hnpras7a6xhepkkn1kw2h8`) was observed on a later, unrelated
-13 GiB volume; the support agent confirmed the mechanism is possible and
-has staff verify against their records (recycled identifier vs. same record
-at different times — the user's own deletion history makes recycling the
-working explanation).
+13 GiB volume. The user's own records confirm the reuse shape: the first
+volume was deleted and its ID now sits on a different live volume. Support
+cannot verify from their side and has staff check the ID against the
+deleted volume's history; treat reuse as real until told otherwise.
 
 Treat every ID as untrustworthy until proven otherwise: an ID recorded at
 create can later address a different volume with different data. The
@@ -280,10 +282,12 @@ belonging to another PVC.
 
 Design consequences (per support guidance):
 
-1. **Identity token, not ID alone.** If `POST /api/v2/volumes` accepts a
-   custom name (round-3 Q2 — now security-critical), set an immutable
-   PVC-derived token as the volume name and make the CSI `volumeHandle`
-   carry `id + token`, so a swapped record is detectable on the next read.
+1. **Identity token, not ID alone.** Set an immutable PVC-derived token as
+   the volume name (support confirmed the create dialog accepts an optional
+   customer-settable name; the API field and uniqueness rules are schema
+   questions) and make the CSI `volumeHandle` carry `id + token`, so a
+   swapped record is detectable on the next read. If names turn out not to
+   be unique, match on name + `sizeGb` and refuse ambiguous cases.
 2. **Read before write.** Every attach/detach/resize/delete fetches the
    volume first and compares `id`, name token, and `sizeGb` with the
    recorded attributes. Mismatch → stop, never act.
@@ -295,9 +299,8 @@ Design consequences (per support guidance):
    the naming token, and compare with held PVs; a reused ID shows up as an
    orphan with an unfamiliar token instead of silently passing.
 
-If custom names turn out to be unsupported, an alternative token carrier is
-needed (a `sizeGb` + `attachedVpsId` fingerprint is weaker); Q2's answer
-decides the handle format.
+If the API turns out not to expose the name field, an alternative token
+carrier is needed (a `sizeGb` + `attachedVpsId` fingerprint is weaker).
 
 ## Disk resize / expansion (observed 2026-12-18)
 
@@ -318,9 +321,21 @@ rescan or restart. `NodeExpandVolume` therefore only needs to grow the
 filesystem; the block-device size is trustworthy right after
 `ControllerExpandVolume`.
 
-Open semantics: meaning of `incremental` (delta vs absolute size), size
-bounds/step for resize, and whether the `vol_…` object reflects the new
-size.
+Answered since: `incremental` behaves as a delta (two tests plus the panel
+wording "Increase by"); disks only grow, never shrink; growth on
+pay-as-you-go draws on the account storage allowance; the `vol_…` object
+reflects the new size. Remaining: whether resize is capped at the 1000 GB
+volume maximum (unconfirmed; staff).
+
+**Size units — open, conflicting evidence.** Creation accepted an odd whole
+size (13), so granularity is whole GB with no step. But whether `sizeGb`
+counts decimal GB or binary GiB is unresolved: our first volume (size 10)
+showed exactly 10 GiB (20,971,520 sectors), implying binary; support claims
+`sizeGb` is decimal (13 GB ≈ 12.1 GiB in-guest), which would make the 13 GB
+volume's device 25,390,625 sectors rather than 27,262,976 (13 GiB).
+Decisive test: attach the 13 GB volume and read the device sector count.
+Driver rule either way: take capacity from the guest (statfs/blockdev) for
+`NodeGetVolumeStats`; use `sizeGb` only in provisioning requests.
 
 ## Security considerations
 
@@ -355,7 +370,10 @@ Decided, based on HostUp support answers:
   in-guest device path per disk (observed 2026-12-18); after attach, the
   driver matches the disk for the slot it chose and uses `guestDevice`.
   Carry the slot/disk name in the CSI volume context for determinism; the
-  root disk (identified by `bootOrder`) is never touched.
+  root disk (identified by `bootOrder`) is never touched. Support confirms
+  the `scsi{N}` ↔ slot correspondence matches the documented controller
+  layout (scsi0 root, scsi1+ extras); size is a sanity check only — two
+  equal volumes are otherwise indistinguishable.
 - **Server capability pre-check:** read action gates from
   `GET /api/v2/vps/{id}/details` before attach (pay-as-you-go requirement
   surfaces there).
@@ -365,10 +383,19 @@ Decided, based on HostUp support answers:
 - **Volume state polling:** `GET /api/v2/volumes/{id}` exposes `status`
   (observed: `attached`) and `attachedVpsId` — the driver's source of truth
   for create/attach progress instead of trusting action responses.
+- **Detach keeps the volume (platform default):** controller-unpublish
+  checks the volume's `canDetach` gate, calls the volume's detach action
+  (no keep parameter expected), and requires the volume to read back as
+  `available` before reporting success. Never call
+  `DELETE /api/v2/vps/{id}/disks/{diskName}` — the destructive sibling of
+  detach.
 - **Optional pre-detach safety check:** consult
   `GET /api/v2/vps/{id}/storage` (`filesystems`, guest-agent derived) before
   detaching; if the volume's device still shows as mounted, fail/retry
   rather than yanking the disk. CSI ordering remains the primary guarantee.
+  Per support: the agent is supported and documented, but its freshness is
+  undocumented — the check may block a detach, never permit one
+  (`guestAgentAvailable: false` is normal on custom ISO installs).
 - **Detach safety:** the platform performs no guest-side checks, so the
   driver must guarantee unmount-before-detach ordering (standard CSI flow).
 

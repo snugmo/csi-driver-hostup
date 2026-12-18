@@ -92,6 +92,13 @@ explicitly deferred with rationale.
 > Support chat confirmed volume IDs can be REUSED (a deleted volume's ID
 > reappeared on a new volume); identity-token mitigations added as tasks
 > 3.8/3.9; staff verifying the mechanism against their records.
+>
+> Round-3 answers recorded: whole-GB granularity confirmed (odd-size test);
+> custom names customer-settable; detach keeps the volume by default (and
+> the disk-delete endpoint is off-limits); incremental = delta; guest agent
+> usable as a blocking signal only; createdAt unreliable. Size units
+> (decimal GB vs GiB) remain open with conflicting evidence — decisive test
+> identified (sector count of the 13 GB volume's device).
 
 ## Phase 1 — Project scaffolding
 
@@ -209,6 +216,9 @@ environment from Phase 0.6.
 - **ID reuse:** HostUp volume IDs can be recycled; identity = ID + name
   token, verified on every operation (task 3.8). Mismatched records are
   never mutated or deleted.
+- **Destructive endpoint:** never call
+  `DELETE /api/v2/vps/{id}/disks/{diskName}`; detach only via the volume's
+  detach action (keep-as-volume is the platform default).
 - **Rate limits:** poll budgets and backoff designed in Phase 2, verified in
   Phase 6.3 — not bolted on later.
 - **Observability:** structured logging from Phase 1; consider metrics
