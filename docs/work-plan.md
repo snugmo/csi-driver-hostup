@@ -98,7 +98,13 @@ explicitly deferred with rationale.
 > the disk-delete endpoint is off-limits); incremental = delta; guest agent
 > usable as a blocking signal only; createdAt unreliable. Size units
 > resolved: `sizeGb` counts binary GiB (13 GB volume showed exactly
-> 27,262,976 sectors; support's decimal claim was wrong).
+> 27,262,976 sectors; support's decimal claim retracted).
+>
+> Follow-up round answered: design for no server-side duplicate-name
+> guard (resolve matches by recorded size); rate limits are per key
+> (separate controller/node keys), 429 shape undocumented;
+> create-then-detach fallback viable if create needs a server (pick the
+> provisioning host deliberately).
 
 ## Phase 1 — Project scaffolding
 
@@ -178,7 +184,7 @@ Goal: installable on a real cluster.
 | 5.2 | `CSIDriver` object | `attachRequired: true`, driver name from Phase 0.5 |
 | 5.3 | Node DaemonSet | Node plugin + `node-driver-registrar` + `livenessprobe` |
 | 5.4 | Controller StatefulSet | Controller + `external-provisioner` + `external-attacher` + `livenessprobe` |
-| 5.5 | API key Secret + example StorageClass | Documented secret shape; StorageClass with the parameters from Phase 0.5 |
+| 5.5 | API key Secret + example StorageClass | Documented secret shape; **separate keys for controller and node plugins** (rate limit is per key); StorageClass with the parameters from Phase 0.5 |
 | 5.6 | Deployment guide | `docs/deployment.md` with prerequisites (API key scope, cluster requirements) |
 
 **Deliverable:** `kubectl apply -f deploy/` brings the driver up.

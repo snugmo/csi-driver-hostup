@@ -95,8 +95,12 @@ below (the device serial identifier is still unconfirmed).
 
 ## Constraints and considerations
 
-- **Rate limits.** ~300 API requests per 5 minutes per key. The driver must be
-  frugal: cache volume state, avoid polling storms, and back off on 429s.
+- **Rate limits.** ~300 API requests per 5 minutes **per key** — the limit
+  is per key, so controller and node plugin should use separate keys (each
+  gets its own allowance). Tight for clusters with many PVCs: cache recent
+  reads, avoid polling storms, and handle 429 generically (retryable;
+  honour `Retry-After`; else exponential backoff with jitter — response
+  shape undocumented).
 - **Asynchronous operations.** Actions are asynchronous, but HostUp advises
   polling `GET /api/v2/volumes/{id}` (and `GET /api/v2/vps/{id}/disks`)
   rather than trusting action responses; the job endpoint
@@ -212,9 +216,15 @@ agent supported but freshness undocumented (usable as a blocking signal
 only); `createdAt` unreliable (keep our own stamp). ID reuse confirmed in
 the user's own records (deleted volume's ID on a new live volume); staff
 verifying. Size units resolved: `sizeGb` counts binary GiB (13 GB volume →
-exactly 27,262,976 sectors; support's decimal claim was wrong). Remaining:
-staff schemas (name field/uniqueness, status enums, error codes),
-incremental streaming confirmation, and the resize 1000 GB cap.
+exactly 27,262,976 sectors; support's decimal claim retracted).
+Follow-up round answered: design for no server-side duplicate-name guard
+(resolve matches by recorded size); rate limits are per key with
+undocumented 429 shape (handle generically; separate keys for controller
+and node); create-then-detach is a supported fallback if create requires a
+server (pick the provisioning host deliberately). Remaining with staff:
+schemas (name field/uniqueness, status enums, error codes),
+duplicate-guard and 429-shape confirmation, create-with-server
+confirmation, incremental streaming confirmation, resize 1000 GB cap.
 
 ## References
 

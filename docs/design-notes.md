@@ -93,8 +93,13 @@ included, add the resizer sidecar.
 - **Idempotency guards:** attach/detach idempotency is undocumented; read
   volume state before acting and treat "already in the desired state" as
   success.
-- **Rate limits:** ~300 requests / 5 min per key. Keep client-side caches of
-  volume state, batch where possible, and honor retry hints on 429s.
+- **Rate limits:** ~300 requests / 5 min **per key** (support-confirmed: the
+  limit is per key, so the controller and the node plugin should use
+  separate keys — each gets its own allowance). 300/5 min is tight for
+  clusters with many PVCs: keep client-side caches of volume state (a read
+  from moments ago does not need repeating), and handle 429 generically —
+  retryable, honour `Retry-After` when present, otherwise exponential
+  backoff with jitter (response shape undocumented).
 - **IDs:** treat HostUp IDs as opaque strings (per HostUp guidance).
 
 ## Guest-side observations (manual attachment test, 2026-12-18)
@@ -334,9 +339,9 @@ the 13 GB volume's device showed exactly 27,262,976 sectors
 25,390,625 (13 GB decimal). Support's
 decimal claim was wrong; consistent with earlier samples (size 10 → exactly
 20,971,520 sectors; +1 resize → exactly +1 GiB). Rule: `sizeGb` N ⇒ device
-of exactly N GiB. Driver rule kept regardless: take capacity from the guest
-(statfs/blockdev) for `NodeGetVolumeStats`; use `sizeGb` only in
-provisioning requests.
+of exactly N GiB. Driver rule (now support-endorsed): take capacity from the guest's byte
+count (statfs/blockdev) for `NodeGetVolumeStats` and PV capacity — never
+`sizeGb × 1000³`; use `sizeGb` only in provisioning requests.
 
 ## Security considerations
 
@@ -381,6 +386,16 @@ Decided, based on HostUp support answers:
 - **Node-plugin wait sized for the restart case:** hotplug delay is
   intermittent (documented remedy is a VPS restart); wait/retry with a long
   timeout rather than failing fast.
+- **Create retries assume no server-side duplicate-name guard** (support:
+  design as if none; panel treats name as an optional label): create, then
+  list and match on the PVC-derived name; if multiple matches, resolve by
+  recorded size — a duplicate is a bookkeeping problem, not data loss.
+  Never blindly delete extras.
+- **Create-then-detach fallback (if create requires a server):** volumes
+  created with a server come up attached; detach-with-keep returns them to
+  `available` — a supported route, at the cost of an extra attach/detach
+  and a brief window on the wrong server. If needed, pick the provisioning
+  host deliberately rather than per-node creation.
 - **Volume state polling:** `GET /api/v2/volumes/{id}` exposes `status`
   (observed: `attached`) and `attachedVpsId` — the driver's source of truth
   for create/attach progress instead of trusting action responses.
