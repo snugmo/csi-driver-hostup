@@ -330,7 +330,8 @@ volume maximum (unconfirmed; staff).
 **Size units — resolved 2026-12-18: `sizeGb` counts binary GiB.** Creation
 accepted odd whole sizes (no step), and the decisive test settled units:
 the 13 GB volume's device showed exactly 27,262,976 sectors
-(13,958,641,152 bytes = 13 GiB), not 25,390,625 (13 GB decimal). Support's
+(13,958,643,712 bytes = 13 GiB, confirmed via `lsblk --bytes`), not
+25,390,625 (13 GB decimal). Support's
 decimal claim was wrong; consistent with earlier samples (size 10 → exactly
 20,971,520 sectors; +1 resize → exactly +1 GiB). Rule: `sizeGb` N ⇒ device
 of exactly N GiB. Driver rule kept regardless: take capacity from the guest
