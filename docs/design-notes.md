@@ -124,6 +124,51 @@ API). Observations:
 - **Discard/TRIM supported** (`queue/discard_*` populated), useful for
   `mkfs -K`/fstrim behavior later.
 
+## `GET /api/v2/vps/{id}/disks` response (observed 2026-12-18)
+
+Observed on the test VPS after attaching a volume (abridged to one disk):
+
+```json
+{
+  "id": "vpsdisk_06h8hrbwfjh5pdpxa76y1s6mbw",
+  "name": "scsi1",
+  "type": "SCSI",
+  "device": "/dev/scsi1",
+  "guestDevice": "/dev/sdb",
+  "isCdrom": false,
+  "bootOrder": null,
+  "capacity": {"totalGb": 10, "usedGb": 0, "freeGb": 10, "usagePercent": 0},
+  "io": {"readGb": 0.01, "writeGb": 0, "readOperations": 103, "writeOperations": 0},
+  "actions": {
+    "canDetach": {"allowed": true, "reason": null},
+    "canResize": {"allowed": true, "reason": null},
+    "canExpand": {"allowed": true, "reason": null}
+  }
+}
+```
+
+Implications:
+
+- **`guestDevice` gives direct correlation** — the platform reports the
+  in-guest device path (`/dev/sdb`) per disk. After attach, the driver finds
+  the disk for the slot it chose (e.g. `scsi1`) and uses its `guestDevice`;
+  no slot-order guessing needed.
+- **`name` is the hypervisor slot name** (`scsi0` root, `scsi1` first
+  volume, `ide0` CD-ROM with `guestDevice: null`); the guest QEMU serial
+  `drive-scsi1` is literally `drive-` + `name`, confirming the serial is
+  slot-derived.
+- **Disks have their own typed IDs** (`vpsdisk_…`) distinct from volume IDs,
+  and the list carries **no volume ID field** — volume ↔ disk linkage must
+  come from the slot chosen at attach time (or a before/after diff), unless
+  the volume object exposes attachment details (to be confirmed).
+- **Size units confirmed**: a 10 GB volume reports `capacity.totalGb: 10`
+  and appears as exactly 10 GiB in the guest.
+- **Per-disk action gates** (`canDetach`/`canResize`/`canExpand` with
+  reasons, e.g. "Cannot detach root disk.") are usable for pre-checks;
+  `bootOrder` identifies the root disk, which the driver must never touch.
+- **`canExpand: true` on a volume-backed disk** is ambiguous given the
+  stated absence of volume resize — flagged for HostUp.
+
 ## Security considerations
 
 - The API key grants significant account access; store only in a `Secret`,
@@ -148,10 +193,11 @@ Decided, based on HostUp support answers:
   volume update operation and names are immutable, so `CreateVolume` retries
   list volumes and match on the PVC-derived name; the volume ID is the only
   identity.
-- **Slot carried in volume context:** API-disk ↔ guest-device correlation
-  uses slot order + exact-size tiebreaker (`diskName` from
-  `GET /api/v2/vps/{id}/disks` as the correlating identifier); carrying the
-  slot in the CSI volume context gives determinism.
+- **Device correlation via `guestDevice`:** the disks list reports the
+  in-guest device path per disk (observed 2026-12-18); after attach, the
+  driver matches the disk for the slot it chose and uses `guestDevice`.
+  Carry the slot/disk name in the CSI volume context for determinism; the
+  root disk (identified by `bootOrder`) is never touched.
 - **Server capability pre-check:** read action gates from
   `GET /api/v2/vps/{id}/details` before attach (pay-as-you-go requirement
   surfaces there).
@@ -163,12 +209,12 @@ Decided, based on HostUp support answers:
 
 Still open:
 
-- **Device identification in the guest:** strategy settled — slot order
-  first, exact-size tiebreaker, `diskName` from `GET /api/v2/vps/{id}/disks`
-  as correlating identifier, serial/`by-id` as hardening once staff confirm
-  (serial is slot-derived `drive-scsi{N}`, not volume-ID-derived; see
-  "Guest-side observations"). Pending: exact `diskName` format and whether
-  it matches the guest device name.
+- **Device identification in the guest:** resolved by direct observation —
+  `GET /api/v2/vps/{id}/disks` reports `guestDevice` per disk named
+  `scsi{N}` (see "Disks API response" above); serial is `drive-` + name.
+  Remaining: how the driver learns volume ↔ disk linkage (the disks list
+  carries no volume ID) — check whether the volume object exposes
+  attachment details; otherwise track the slot chosen at attach.
 - **Provisioning vs. scheduling:** the platform supports unattached
   (`Unassigned`) volumes, but whether `POST /api/v2/volumes` accepts an
   omitted server is unconfirmed (top of staff list) — decides

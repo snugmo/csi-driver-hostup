@@ -169,10 +169,10 @@ Second Q&A round (2026-12-18) added:
 9. **Slots:** the attach slot is a caller-side choice; free slots are
    knowable beforehand. Do not rely on the attach response; read
    `GET /api/v2/vps/{id}/disks`.
-10. **Guest device correlation:** the platform displays the guest device
-    name (e.g. `sdb`) and disks carry a `diskName` identifier (also used in
-    `DELETE /api/v2/vps/{id}/disks/{diskName}`). Correlation strategy: slot
-    order first, size tiebreaker, serial/`by-id` as hardening.
+10. **Guest device correlation:** resolved empirically — the disks list
+    reports `guestDevice` (e.g. `/dev/sdb`) per disk named `scsi{N}` (QEMU
+    serial is `drive-` + name). The list carries no volume ID; volume ↔ disk
+    linkage relies on the slot chosen at attach. See design notes.
 11. **Fixed-price pre-check:** `GET /api/v2/vps/{id}/details` reports action
     gates — the documented "may this server do X" read.
 12. **No volume update operation.** Name is set at creation and immutable;
@@ -189,9 +189,12 @@ Pending from HostUp staff: field-level request/response schemas, exact
 status enums, error-code reference, serial/`by-id` confirmation,
 resize/snapshot roadmap.
 
-Round-3 follow-ups submitted: disk-list fields and `diskName` format;
-size units (GB vs GiB) and step size; create-time name semantics
-(accepted/unique?); detach "keep as volume" default and parameter.
+Round 3: disk-list fields and size units answered empirically (see design
+notes). Remaining follow-ups: size step granularity, create-time name
+semantics (accepted/unique?), detach "keep as volume" default and
+parameter, whether the volume object exposes attachment details
+(server + disk/slot), and the meaning of `canExpand` on volume-backed
+disks.
 
 ## References
 

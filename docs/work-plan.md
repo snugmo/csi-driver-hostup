@@ -70,6 +70,11 @@ explicitly deferred with rationale.
 > path, no volume update operation, and allowance-based limits. Remaining
 > pending: staff schemas/status enums/error codes/serial confirmation;
 > round-3 follow-ups submitted.
+>
+> The `GET /vps/{id}/disks` response was then observed directly: it reports
+> `guestDevice` per disk (named `scsi{N}`) and `capacity.totalGb`, settling
+> device correlation and size units. Remaining round-3 items: name
+> semantics, detach default, step granularity, volume ↔ disk linkage.
 
 ## Phase 1 — Project scaffolding
 
