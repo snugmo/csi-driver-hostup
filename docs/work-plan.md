@@ -194,6 +194,26 @@ Goal: dynamic provisioning + attachment working against the fake API.
 | 3.8 | Volume identity token + verify-before-write | `volumeHandle` = id + PVC-derived name token; compare id/name/sizeGb before every mutation; fail-safe delete (mismatch → success + log/Event, never act) — required because IDs can be reused |
 | 3.9 | (Candidate) Reconciler | List volumes, match on token, compare with held PVs; detect reused-ID orphans |
 
+> **Status (2026-12-18): core complete (3.1–3.6, 3.8).** `pkg/driver`
+> implements the Identity service (`GetPluginInfo`/`GetPluginCapabilities`/
+> `Probe`) and the Controller service (`ControllerGetCapabilities`,
+> `CreateVolume`, `DeleteVolume`, `ValidateVolumeCapabilities`,
+> `ControllerPublish/UnpublishVolume`), plus `cmd` wiring and a gRPC server
+> (unix socket, health service, graceful shutdown). First external deps land
+> here: `container-storage-interface/spec` v1.14.0, `google.golang.org/grpc`,
+> `google.golang.org/protobuf`. Expansion (3.7) is deferred (not advertised).
+> The identity token + verify-before-write (3.8) is implemented: the CSI
+> `volumeHandle` carries `hostupID|token`, the token is embedded in the HostUp
+> volume name, every mutation re-reads and re-checks the token, and delete/
+> unpublish are fail-safe (mismatch → logged, never acted on, success returned
+> to avoid retry storms). `CreateVolume` is idempotent via list-and-match on
+> the token (resolving duplicate names by size) and rounds/parses capacity in
+> whole binary GiB (10–1000). Node→VPS resolution uses an injected
+> `--node-vps node=vpsId` map with a `--vps-id` fallback. Tests use an
+> in-memory fake of the volume/disk endpoints; `gofmt`/`vet`/`test`/`-race`/
+> `make lint` green (driver coverage ~79%). Open: 3.9 reconciler (candidate,
+> not started); Node service is Phase 4.
+
 **Deliverable:** controller-side CSI surface functional against fake API.
 **Acceptance:** a scripted CSI client can create → attach → detach → delete a
 volume against the fake server, including failure injection.
