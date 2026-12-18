@@ -169,6 +169,24 @@ Implications:
 - **`canExpand: true` on a volume-backed disk** is ambiguous given the
   stated absence of volume resize — flagged for HostUp.
 
+The web UI uses `GET /api/v2/vps/{id}/storage` (also public v2), a superset
+of the same `disks` array plus guest-side information:
+
+- `filesystems`: mountpoints/types/devices/capacity as seen from inside the
+  guest (e.g. `/boot` ext4 on `sda3`, `/etc` xfs on `dm-0`)
+- `blockStats`, `vmNotRunning`
+- `guestAgentAvailable: true` — HostUp runs a guest agent inside the VPS
+
+Implications:
+
+- The `guestDevice` values are likely provided by (or validated through) the
+  guest agent.
+- **Defensive pre-detach check:** since the platform performs no guest-side
+  checks on detach, the driver can consult `/storage`'s `filesystems` and
+  treat a still-mounted volume device as an error/retry — defense in depth
+  on top of CSI's unpublish-before-detach ordering. Reliability/freshness of
+  the agent data asked HostUp.
+
 ## Security considerations
 
 - The API key grants significant account access; store only in a `Secret`,
@@ -204,6 +222,10 @@ Decided, based on HostUp support answers:
 - **Node-plugin wait sized for the restart case:** hotplug delay is
   intermittent (documented remedy is a VPS restart); wait/retry with a long
   timeout rather than failing fast.
+- **Optional pre-detach safety check:** consult
+  `GET /api/v2/vps/{id}/storage` (`filesystems`, guest-agent derived) before
+  detaching; if the volume's device still shows as mounted, fail/retry
+  rather than yanking the disk. CSI ordering remains the primary guarantee.
 - **Detach safety:** the platform performs no guest-side checks, so the
   driver must guarantee unmount-before-detach ordering (standard CSI flow).
 

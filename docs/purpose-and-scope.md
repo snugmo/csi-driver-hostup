@@ -193,8 +193,8 @@ Round 3: disk-list fields and size units answered empirically (see design
 notes). Remaining follow-ups: size step granularity, create-time name
 semantics (accepted/unique?), detach "keep as volume" default and
 parameter, whether the volume object exposes attachment details
-(server + disk/slot), and the meaning of `canExpand` on volume-backed
-disks.
+(server + disk/slot), the meaning of `canExpand` on volume-backed disks,
+and the reliability/freshness of the guest-agent data behind `/storage`.
 
 ## References
 

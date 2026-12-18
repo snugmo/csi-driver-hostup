@@ -73,7 +73,9 @@ explicitly deferred with rationale.
 >
 > The `GET /vps/{id}/disks` response was then observed directly: it reports
 > `guestDevice` per disk (named `scsi{N}`) and `capacity.totalGb`, settling
-> device correlation and size units. Remaining round-3 items: name
+> device correlation and size units. The `/storage` endpoint (guest-agent
+> filesystem view, `guestAgentAvailable`) was also observed, enabling an
+> optional pre-detach safety check. Remaining round-3 items: name
 > semantics, detach default, step granularity, volume ↔ disk linkage.
 
 ## Phase 1 — Project scaffolding
