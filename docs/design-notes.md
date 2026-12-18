@@ -92,6 +92,34 @@ unsupported.
   volume state, batch where possible, and honor retry hints on 429s.
 - **IDs:** treat HostUp IDs as opaque strings (per HostUp guidance).
 
+## Guest-side observations (manual attachment test, 2026-12-18)
+
+A manually created 10 GiB volume was attached to a test VPS (Fedora CoreOS
+45, recent kernel) via the web admin panel (assumed to use the public v2
+API). Observations:
+
+- **Immediate hotplug.** A new virtio-scsi PCI controller appeared and the
+  disk was fully available within the same second — no VPS restart needed.
+  The "restart sometimes required" guidance did not reproduce on a recent
+  guest; applicability unclear.
+- **One controller per volume.** The volume arrived as its own virtio-scsi
+  PCI device (transitional ID `1af4:1004`, virtio device ID 8), consistent
+  with `virtio-scsi-single`.
+- **Slot-derived serial.** The disk reported QEMU serial `drive-scsi1`
+  (`ID_SERIAL_SHORT=drive-scsi1`; by-id symlink
+  `scsi-0QEMU_QEMU_HARDDISK_drive-scsi1`) — matching the hypervisor's
+  `scsi{N}` slot naming, *not* the volume ID. Correlating API disks with
+  guest devices therefore relies on the disk name/slot from
+  `GET /api/v2/vps/{id}/disks` (mapping to be confirmed) or exact-size
+  matching.
+- **Exact size match.** Requested 10 GB appeared as exactly 10 GiB
+  (20971520 × 512-byte sectors): API "GB" behaves as GiB on the device.
+- **Do not trust `/dev/sdX` letters.** The kernel logged "LUN assignments
+  on this target have changed" during attachment; letters can shift across
+  attach/detach cycles. Identify devices by serial or size.
+- **Discard/TRIM supported** (`queue/discard_*` populated), useful for
+  `mkfs -K`/fstrim behavior later.
+
 ## Security considerations
 
 - The API key grants significant account access; store only in a `Secret`,
@@ -118,10 +146,11 @@ Decided, based on HostUp support answers:
 
 Still open:
 
-- **Device identification in the guest:** VirtIO SCSI puts volumes at
-  `/dev/sdb` onward, but the serial/`by-id` identifier is unconfirmed and
-  hotplug can be delayed (restart sometimes required). Final discovery
-  strategy waits on HostUp confirmation.
+- **Device identification in the guest:** serial is slot-derived
+  (`drive-scsi{N}`), not volume-ID-derived (see "Guest-side observations"
+  above). Pending HostUp confirmation: whether `GET /api/v2/vps/{id}/disks`
+  disk names map to the guest serial, and whether the serial can include
+  the volume ID. Fallback: exact-size matching.
 - **Provisioning vs. scheduling:** whether `POST /api/v2/volumes` accepts a
   target server at creation time or can provision unattached — decides
   `volumeBindingMode` (Immediate vs. WaitForFirstConsumer).

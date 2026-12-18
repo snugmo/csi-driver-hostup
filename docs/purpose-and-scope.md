@@ -114,12 +114,16 @@ below (the device serial identifier is still unconfirmed).
   the disk when detaching — the platform can yank the device out from under a
   mounted filesystem. Unmount enforcement must live in the driver (standard
   CSI ordering: unpublish/unstage before controller-unpublish).
-- **Hotplug may be delayed.** A newly attached disk does not always appear
-  immediately; HostUp notes the VPS sometimes needs a restart. The node
-  plugin must wait and retry rather than assume immediate appearance.
+- **Hotplug timing.** HostUp notes a VPS sometimes needs a restart before a
+  new disk appears; a manual test (2026-12-18) showed immediate hotplug on
+  a recent guest. The node plugin must still wait/retry rather than assume
+  immediate appearance.
 - **VirtIO SCSI devices.** System disk is `/dev/sda`; volumes surface as
-  `/dev/sdb` onward (virtio-scsi-single, one controller per disk). Whether a
-  stable serial/`by-id` identifier exists is unconfirmed.
+  `/dev/sdb` onward (virtio-scsi, one controller per disk). Each volume
+  carries a slot-derived QEMU serial `drive-scsi{N}` with a
+  `/dev/disk/by-id` symlink — stable across cycles but *not* tied to the
+  volume ID. `/dev/sdX` letters must not be trusted (LUN-remap warning
+  observed); identify devices by serial or exact size.
 
 ## Open questions (updated 2026-12-18 after HostUp support Q&A)
 
@@ -130,8 +134,11 @@ Answered:
    value); fallback is resolving the node's public IP against
    `GET /api/v2/vps`. See design notes.
 2. **Device path:** VirtIO SCSI; system disk `/dev/sda`, volumes appear as
-   `/dev/sdb` onward. Hotplug can be delayed — the VPS sometimes needs a
-   restart before a new disk shows up. Serial/`by-id` identifier unconfirmed.
+   `/dev/sdb` onward. Manual attachment test (2026-12-18) confirmed:
+   immediate hotplug of a dedicated virtio-scsi controller per volume,
+   slot-derived QEMU serial `drive-scsi{N}` (not volume-ID-derived), exact
+   size match (10 GB → 10 GiB). HostUp's "restart sometimes needed" caveat
+   did not reproduce. Details in design notes.
 3. **StorageClass parameters:** size (10–1000 GB, whole GB) is the main knob.
    No region/zone (single location, Älvsjö/Stockholm), no volume type or
    protocol choice; volume name is optional.

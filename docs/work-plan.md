@@ -58,10 +58,12 @@ explicitly deferred with rationale.
 > recorded in purpose-and-scope.md. Answered: 0.2 (no metadata service; inject
 > the VPS ID into node plugin config), 0.4 (no volume expansion/snapshots —
 > confirmed), 0.6 (no sandbox; test on a real account; volumes attach only to
-> pay-as-you-go VPSes). Partially answered: 0.3 (device naming known —
-> `/dev/sdb` onward via virtio-scsi; serial/`by-id` unconfirmed; hotplug can
-> be delayed). Pending: 0.1 field-level schemas and error-code list (HostUp
-> staff to send), 0.5 driver name. Follow-up questions submitted to HostUp.
+> pay-as-you-go VPSes). 0.3 answered empirically by a manual
+> attachment test (immediate hotplug, dedicated virtio-scsi controller per
+> volume, slot-derived QEMU serial `drive-scsi{N}`, exact size match;
+> API disk-name mapping pending). Pending: 0.1 field-level schemas and
+> error-code list (HostUp staff to send), 0.5 driver name. Follow-up
+> questions submitted to HostUp.
 
 ## Phase 1 — Project scaffolding
 
