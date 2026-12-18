@@ -1,0 +1,196 @@
+# Implementation Work Plan (DRAFT)
+
+> **Status:** Draft plan, no implementation started. Companion to
+> [purpose-and-scope.md](purpose-and-scope.md) and
+> [design-notes.md](design-notes.md). Task ordering reflects dependencies;
+> each phase lists its deliverable and acceptance criteria so progress can be
+> checked off.
+
+## Guiding principles
+
+- **Investigate before building.** The HostUp volume API is only partially
+  understood (endpoint pages are not machine-readable; details like attach
+  semantics and device naming are unknown). Phase 0 resolves the unknowns so
+  later phases don't build on guesses.
+- **Follow upstream conventions.** Mirror the structure and sidecar usage of
+  [kubernetes-csi/csi-driver-iscsi][iscsi] wherever possible; don't invent
+  project-specific patterns without reason.
+- **Test each layer as it lands.** Unit tests against a fake HostUp API from
+  Phase 2 onward; no "test phase" at the end.
+- **Small, committed increments.** Each task below is sized to be one or a
+  few commits with a passing build and tests.
+
+## Proposed package layout (target state)
+
+```
+cmd/csi-hostupplugin/     # main entry point: flags, wiring, signal handling
+pkg/hostup/api/           # typed HostUp API client (volumes, jobs, errors)
+pkg/driver/               # CSI gRPC services: identity, controller, node
+pkg/driver/mounter/       # filesystem/mount helpers (thin wrap of k8s mount-utils)
+deploy/                   # Kubernetes manifests
+test/                     # unit (inline), integration, e2e
+hack/                     # build/dev scripts
+```
+
+---
+
+## Phase 0 — Research and prerequisites
+
+Goal: eliminate the open questions from [purpose-and-scope.md](purpose-and-scope.md)
+before writing driver code. Mostly reading and manual API experiments; no
+production code.
+
+| # | Task | Notes |
+|---|------|-------|
+| 0.1 | Study HostUp volume API details | Volume creation parameters (size granularity, region/zone, labels), attach request shape (how the target VPS is specified), idempotency/uniqueness behavior, error codes |
+| 0.2 | Answer: node → VPS mapping | How can the driver discover which HostUp VPS a Kubernetes node is? Candidates: node `spec.providerID`, VPS metadata/hostname, node labels, explicit configuration. Decide and record |
+| 0.3 | Answer: device discovery | After attach, what appears on the node (device path, stable symlink by serial?) and how long it takes |
+| 0.4 | Confirm expansion/snapshot status | Re-check the API for expand/resize endpoints; confirm snapshots are out of scope for v0 |
+| 0.5 | Decide driver name and API surface | Confirm `csi.hostup.se`; list `StorageClass` parameters to expose |
+| 0.6 | Test environment | Obtain API key with minimal scope; identify a VPS/cluster for e2e later; ask HostUp support about a sandbox if needed |
+
+**Deliverable:** updated `purpose-and-scope.md` / `design-notes.md` with
+answers, plus a short decision record for 0.2 and 0.3.
+**Acceptance:** every open question in purpose-and-scope.md is answered or
+explicitly deferred with rationale.
+
+## Phase 1 — Project scaffolding
+
+Goal: buildable, testable Go project with CI.
+
+| # | Task | Notes |
+|---|------|-------|
+| 1.1 | Initialize Go module | `go.mod` with module path `github.com/snugmo/csi-driver-hostup`; pin current stable Go |
+| 1.2 | Add `Makefile` | `build`, `test`, `lint`, `image` targets (stubs acceptable initially) |
+| 1.3 | Add CI workflow | GitHub Actions: build + test on push/PR; lint job |
+| 1.4 | Minimal `main.go` | Wires flags (endpoint, node name, CSI socket) and exits; no services yet |
+| 1.5 | License headers / CONTRIBUTING | Boilerplate + contribution notes |
+
+**Deliverable:** `make build` produces a binary; CI green.
+**Acceptance:** binary runs locally and fails fast with a clear message about
+missing configuration.
+
+## Phase 2 — HostUp API client (`pkg/hostup/api`)
+
+Goal: dependable client for the volume endpoints; everything else depends on it.
+
+| # | Task | Notes |
+|---|------|-------|
+| 2.1 | Core client | Auth (Bearer token), base URL, JSON handling |
+| 2.2 | Volume operations | `List`, `Get`, `Create`, `Delete`, `Attach`, `Detach` per `llms.txt` endpoint table |
+| 2.3 | Job polling | Shared helper: `GET /api/jobs/{id}` until completed/failed, with timeout + backoff |
+| 2.4 | Error handling | Parse RFC 7807 Problem Details; typed errors (NotFound, Conflict, RateLimit, JobFailed) with stable codes |
+| 2.5 | Rate-limit awareness | Respect 429/retry hints; budget-aware polling (300 req/5 min) |
+| 2.6 | Unit tests | `httptest`-based fake server covering success, 404, 409, 429, job failure paths |
+
+**Deliverable:** tested client package, no CSI dependencies.
+**Acceptance:** 100% of volume endpoints exercised in tests; error mapping
+documented in package doc.
+
+## Phase 3 — Identity and Controller services (`pkg/driver`)
+
+Goal: dynamic provisioning + attachment working against the fake API.
+
+| # | Task | Notes |
+|---|------|-------|
+| 3.1 | Identity service | `PluginInfo`, `GetPluginCapabilities`, `Probe` |
+| 3.2 | gRPC server wiring | Unix socket, health/liveness port, logging; `cmd` entry point completed |
+| 3.3 | `CreateVolume` / `DeleteVolume` | Map parameters → API call; volume handle = HostUp volume ID; idempotent delete |
+| 3.4 | `ValidateVolumeCapabilities` | Advertise/verify RWO + filesystem only |
+| 3.5 | `ControllerPublish/UnpublishVolume` | Attach to the node's VPS (using Phase 0.2 mapping); job polling; idempotent unpublish |
+| 3.6 | Unit tests | Table-driven tests per RPC incl. retry/idempotency cases |
+
+**Deliverable:** controller-side CSI surface functional against fake API.
+**Acceptance:** a scripted CSI client can create → attach → detach → delete a
+volume against the fake server, including failure injection.
+
+## Phase 4 — Node service
+
+Goal: volumes become usable mount points on nodes. Depends on Phase 0.3.
+
+| # | Task | Notes |
+|---|------|-------|
+| 4.1 | `NodeGetInfo` / `NodeGetCapabilities` | Node ID from Phase 0.2 mapping |
+| 4.2 | `NodeStageVolume` | Wait for device, `mkfs` if empty (ext4 first; xfs optional), mount at staging path |
+| 4.3 | `NodePublishVolume` | Bind mount to pod volume path; `NodeUnpublish/Unstage` symmetric |
+| 4.4 | Mount helpers | Thin wrapper around `k8s.io/mount-utils` for testability |
+| 4.5 | Unit tests | With a mocked device/mounter layer |
+
+**Deliverable:** node-side CSI surface functional.
+**Acceptance:** simulated stage/publish/unstage cycle passes with fake device.
+
+## Phase 5 — Deployment manifests (`deploy/`)
+
+Goal: installable on a real cluster.
+
+| # | Task | Notes |
+|---|------|-------|
+| 5.1 | RBAC | ServiceAccounts, Roles/ClusterRoles/Bindings (secrets, events, volumeattachments, nodes) |
+| 5.2 | `CSIDriver` object | `attachRequired: true`, driver name from Phase 0.5 |
+| 5.3 | Node DaemonSet | Node plugin + `node-driver-registrar` + `livenessprobe` |
+| 5.4 | Controller StatefulSet | Controller + `external-provisioner` + `external-attacher` + `livenessprobe` |
+| 5.5 | API key Secret + example StorageClass | Documented secret shape; StorageClass with the parameters from Phase 0.5 |
+| 5.6 | Deployment guide | `docs/deployment.md` with prerequisites (API key scope, cluster requirements) |
+
+**Deliverable:** `kubectl apply -f deploy/` brings the driver up.
+**Acceptance:** driver registers (`CSIDriver` + node plugins visible), no
+crashloops in a test cluster.
+
+## Phase 6 — Integration and e2e testing
+
+| # | Task | Notes |
+|---|------|-------|
+| 6.1 | Integration suite | Controller + node services against the fake API in one process |
+| 6.2 | e2e on real cluster | PVC lifecycle: create → schedule pod → write/read → delete pod → reschedule → delete PVC; verify volume gone in HostUp |
+| 6.3 | Failure-path tests | Node restart mid-mount, driver restart mid-attach, duplicate PVCs, rate-limit bursts |
+| 6.4 | Adopt upstream e2e tooling | Evaluate running the Kubernetes storage e2e suite / `csi-test` against the driver |
+
+**Deliverable:** repeatable e2e script under `hack/` or CI against the test
+environment from Phase 0.6.
+**Acceptance:** full PVC lifecycle passes on a real HostUp cluster.
+
+## Phase 7 — Polish and v0.1.0
+
+| # | Task | Notes |
+|---|------|-------|
+| 7.1 | User documentation | Features, configuration, StorageClass reference, troubleshooting |
+| 7.2 | Container image build + release flow | Multi-arch image, tagged releases (semver) |
+| 7.3 | Code review pass | godoc, error messages, log hygiene (no API key leakage) |
+| 7.4 | Tag v0.1.0 | After e2e green |
+
+## Cross-cutting concerns
+
+- **Secrets:** API key only via Kubernetes `Secret`; never in logs, error
+  messages, or CSI volume context.
+- **Idempotency:** every mutating RPC must be safe to retry (CSI requirement);
+  tests in Phases 3–4 must cover it explicitly.
+- **Rate limits:** poll budgets and backoff designed in Phase 2, verified in
+  Phase 6.3 — not bolted on later.
+- **Observability:** structured logging from Phase 1; consider metrics
+  (request counts, job durations) in Phase 7 if useful.
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| HostUp API behavior differs from docs (attach timing, device naming) | Phase 0 experiments before committing to design |
+| API key scope insufficient for volume ops | Raise with HostUp support early (Phase 0.6) |
+| No suitable test environment | Ask HostUp about sandbox; otherwise scope e2e to a dedicated test VPS |
+| Rate limits make e2e flaky | Client-level budgeting (Phase 2.5) + retry tests (Phase 6.3) |
+| Upstream CSI conventions shift | Pin sidecar/spec versions; track kubernetes-csi releases |
+
+## Milestone summary
+
+1. **M0** — Questions answered (Phase 0)
+2. **M1** — Buildable project + CI (Phase 1)
+3. **M2** — API client done (Phase 2)
+4. **M3** — Controller works against fake API (Phase 3)
+5. **M4** — Node works (Phase 4)
+6. **M5** — Deployable on a cluster (Phase 5)
+7. **M6** — e2e green on real HostUp cluster (Phase 6)
+8. **M7** — v0.1.0 released (Phase 7)
+
+Phases 0–2 are strictly sequential; Phases 3 and 4 can overlap once Phase 2
+and the Phase 0 answers are in place.
+
+[iscsi]: https://github.com/kubernetes-csi/csi-driver-iscsi
