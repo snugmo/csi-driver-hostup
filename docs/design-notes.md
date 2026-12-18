@@ -28,9 +28,10 @@ reimplementing their logic:
 | `node-driver-registrar` | Registers the node plugin with the kubelet |
 | `livenessprobe` | Health-checks the plugin containers |
 
-No `external-resizer` sidecar: HostUp confirmed (2026-12-18) that volume
-expansion does not exist in the API, so the driver advertises expansion as
-unsupported.
+`external-resizer` sidecar: expansion is platform-supported (observed
+2026-12-18 via `resize-disk`); whether v0 includes
+`ControllerExpandVolume`/`NodeExpandVolume` is a scope decision — if
+included, add the resizer sidecar.
 
 ## Deployment model
 
@@ -228,6 +229,23 @@ Implications:
 - **Schema quirk**: `createdAt: null` despite the volume existing — treat
   timestamps as unreliable until clarified.
 
+## Disk resize / expansion (observed 2026-12-18)
+
+Contrary to the initial support answer, volume-backed disks can be grown:
+
+    POST /api/v2/vps/{vpsId}/actions/resize-disk
+    {"diskId": "vpsdisk_...", "sizeGb": 1, "incremental": true}
+
+A 10 GiB volume disk grew to 11 GiB. The response echoed the disk
+synchronously (no job observed) and the disks list updated immediately.
+This explains the `canExpand: true` action gate on volume-backed disks;
+the initial "no volume resize" answer was wrong.
+
+Open semantics: meaning of `incremental` (delta vs absolute size), size
+bounds/step for resize, whether the guest kernel picks up the new capacity
+immediately (vs. needing a rescan/restart), and whether the `vol_…` object
+reflects the new size.
+
 ## Security considerations
 
 - The API key grants significant account access; store only in a `Secret`,
@@ -245,8 +263,12 @@ Decided, based on HostUp support answers:
   resolving the node's public IP against `GET /api/v2/vps`.
 - **StorageClass parameters:** size only (10–1000 GB; step size unconfirmed).
   No region, zone, or volume type exists to expose.
-- **No expansion support:** expansion does not exist in the API; no resizer
-  sidecar, and unsupported capabilities are advertised as such.
+- **Expansion (scope decision pending):** platform supports disk growth via
+  `POST /api/v2/vps/{id}/actions/resize-disk` (observed 2026-12-18). If
+  included in v0: `external-resizer` sidecar; `ControllerExpandVolume`
+  maps to resize-disk (requires the diskId tracked at attach time);
+  `NodeExpandVolume` grows the filesystem; advertise the expansion
+  capability accordingly.
 - **Idempotency strategy:** read `GET /api/v2/volumes/{id}` before mutating
   actions (HostUp does not document idempotent attach/detach). There is no
   volume update operation and names are immutable, so `CreateVolume` retries

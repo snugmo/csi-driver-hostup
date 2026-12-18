@@ -61,9 +61,12 @@ cloud-specific integration code in user workloads.
 - **Volume snapshots and cloning.** Confirmed by HostUp support (2026-12-18):
   no volume-level snapshot or clone operation exists; snapshots/backups are
   server-level only. Revisit once the API evolves.
-- **Online volume expansion.** Confirmed by HostUp support (2026-12-18): no
-  volume resize operation exists (disk resize applies only to a VPS's own
-  system disks). Advertise expansion as unsupported.
+- **Online volume expansion — revised 2026-12-18.** Support initially said
+  expansion was unavailable, but a manual test disproved it:
+  `POST /api/v2/vps/{id}/actions/resize-disk` with a `diskId` grew an
+  attached 10 GiB volume disk to 11 GiB. Expansion is platform-supported;
+  whether it ships in v0 or as a fast follow-up is an open scope decision
+  (see work plan).
 - **Multi-attach / read-write-many volumes.** HostUp volumes attach to a single
   VPS, so volumes are `ReadWriteOnce` only.
 - **Filesystem-agnostic block passthrough.** The initial version targets
@@ -80,6 +83,8 @@ cloud-specific integration code in user workloads.
 | `DeleteVolume` | `DELETE /api/v2/volumes/{id}` (idempotent: succeed if already gone) |
 | `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` to the node's VPS + disk slot; verify via volume status / `GET /api/v2/vps/{id}/disks` |
 | `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach` keeping the volume; verify via volume state (idempotent) |
+| `ControllerExpandVolume` (candidate) | `POST /api/v2/vps/{vpsId}/actions/resize-disk` (diskId, sizeGb, incremental) |
+| `NodeExpandVolume` (candidate) | Grow the filesystem on the node (e.g. `resize2fs`) |
 | `NodeStageVolume` | Wait for the device to appear on the node; create filesystem if needed |
 | `NodePublishVolume` | Bind-mount the staged volume to the pod volume path |
 | `NodeUnstage/UnpublishVolume` | Unmount and clean up |
@@ -193,11 +198,12 @@ resize/snapshot roadmap.
 
 Round 3: disk-list fields, size units, and the volume object (with
 `attachedVpsId`/`status`/action gates) answered empirically (see design
-notes). Remaining follow-ups: size step granularity, custom names and
-uniqueness at creation, detach "keep as volume" default and parameter,
-disk-name ↔ slot confirmation, the meaning of `canExpand` on
-volume-backed disks, and the reliability/freshness of the guest-agent data
-behind `/storage`.
+notes), plus a manual disk resize proving expansion works. Remaining
+follow-ups: size step granularity, custom names and uniqueness at
+creation, detach "keep as volume" default and parameter, disk-name ↔ slot
+confirmation, `resize-disk` semantics (`incremental`, bounds,
+guest-side visibility), and the reliability/freshness of the guest-agent
+data behind `/storage`.
 
 ## References
 

@@ -80,6 +80,11 @@ explicitly deferred with rationale.
 > closing the volume ↔ VPS linkage question. Remaining round-3 items:
 > name granularity/uniqueness, detach default, step granularity,
 > disk-name ↔ slot confirmation.
+>
+> A manual disk resize (round-3 empirical check) showed expansion IS
+> available: `POST /vps/{id}/actions/resize-disk` grew an attached volume
+> disk from 10 to 11 GiB. Expansion moved from non-goal to open scope
+> decision (candidate task 3.7); snapshots remain out of scope.
 
 ## Phase 1 — Project scaffolding
 
@@ -126,6 +131,7 @@ Goal: dynamic provisioning + attachment working against the fake API.
 | 3.4 | `ValidateVolumeCapabilities` | Advertise/verify RWO + filesystem only |
 | 3.5 | `ControllerPublish/UnpublishVolume` | Attach to the node's VPS (using Phase 0.2 mapping); job polling; idempotent unpublish |
 | 3.6 | Unit tests | Table-driven tests per RPC incl. retry/idempotency cases |
+| 3.7 | (Candidate) Expansion support | `ControllerExpandVolume` + `external-resizer` — pending scope decision (resize-disk confirmed working; see Phase 0 status) |
 
 **Deliverable:** controller-side CSI surface functional against fake API.
 **Acceptance:** a scripted CSI client can create → attach → detach → delete a
