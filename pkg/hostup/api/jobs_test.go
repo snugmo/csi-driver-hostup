@@ -11,17 +11,31 @@ import (
 	"time"
 )
 
+// jobBody renders the legacy jobs envelope (GET /api/jobs/{id} wraps the
+// job in "data", per the OpenAPI spec).
+func jobBody(status, extra string) string {
+	completed, failed := "false", "false"
+	if status == "completed" {
+		completed = "true"
+	}
+	if status == "failed" {
+		failed = "true"
+	}
+	return `{"success":true,"data":{"jobId":"job_1","status":"` + status +
+		`","isCompleted":` + completed + `,"isFailed":` + failed + extra + "}}"
+}
+
 func TestWaitForJobSucceeded(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/jobs/job_1" {
+		if r.URL.Path != "/api/jobs/job_1" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		status := "running"
 		if calls.Add(1) >= 2 {
 			status = "completed"
 		}
-		_, _ = w.Write([]byte(`{"id":"job_1","status":"` + status + `"}`))
+		_, _ = w.Write([]byte(jobBody(status, "")))
 	}))
 	defer srv.Close()
 
@@ -30,27 +44,27 @@ func TestWaitForJobSucceeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Status != "completed" {
-		t.Errorf("status = %q", job.Status)
+	if job.Status != "completed" || !job.IsCompleted {
+		t.Errorf("job = %+v", job)
 	}
 }
 
 func TestWaitForJobFailed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"job_1","status":"failed"}`))
+		_, _ = w.Write([]byte(jobBody("failed", `,"error":"disk could not be created"`)))
 	}))
 	defer srv.Close()
 
 	c := newTestClient(t, srv)
 	_, err := c.WaitForJob(context.Background(), "job_1", WaitOptions{Interval: time.Millisecond, Timeout: 2 * time.Second})
-	if err == nil || !strings.Contains(err.Error(), "job_1 failed") {
-		t.Fatalf("err = %v, want job failure", err)
+	if err == nil || !strings.Contains(err.Error(), "disk could not be created") {
+		t.Fatalf("err = %v, want job failure with the job error message", err)
 	}
 }
 
 func TestWaitForJobTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"job_1","status":"running"}`))
+		_, _ = w.Write([]byte(jobBody("running", "")))
 	}))
 	defer srv.Close()
 

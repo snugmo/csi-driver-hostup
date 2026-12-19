@@ -29,7 +29,9 @@ type fakeHostUp struct {
 	order    []string
 	disks    map[string][]api.Disk
 	slotByID map[string]string // volumeID -> chosen disk slot name
+	jobs     map[string]bool   // jobID -> completed?
 	nextID   int
+	nextJob  int
 
 	attachCalls int
 }
@@ -40,6 +42,7 @@ func newFakeHostUp(t *testing.T) *fakeHostUp {
 		volumes:  map[string]api.Volume{},
 		disks:    map[string][]api.Disk{},
 		slotByID: map[string]string{},
+		jobs:     map[string]bool{},
 		nextID:   1,
 	}
 	f.srv = httptest.NewServer(f.handler())
@@ -55,6 +58,10 @@ func (f *fakeHostUp) handler() http.HandlerFunc {
 
 		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 
+		if len(parts) == 3 && parts[0] == "api" && parts[1] == "jobs" {
+			f.serveJob(w, parts[2])
+			return
+		}
 		if len(parts) == 3 && parts[0] == "vps" && parts[2] == "disks" {
 			f.serveDisks(w, parts[1])
 			return
@@ -88,15 +95,45 @@ func (f *fakeHostUp) handler() http.HandlerFunc {
 func (f *fakeHostUp) serveCreate(w http.ResponseWriter, r *http.Request) {
 	var req api.CreateVolumeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		f.problem(w, http.StatusBadRequest, "Invalid request", "validation_failed")
+		f.problem(w, http.StatusBadRequest, "Invalid request", "invalid_request")
+		return
+	}
+	if req.TargetVPSID == "" || req.SizeGB < 10 || req.SizeGB > 1000 {
+		f.problem(w, http.StatusBadRequest, "Validation failed", "invalid_request")
 		return
 	}
 	id := fmt.Sprintf("vol_fake%03d", f.nextID)
 	f.nextID++
-	vol := api.Volume{ID: id, Name: req.Name, SizeGB: req.SizeGB, Status: api.VolumeStatusAvailable}
+	// Real semantics (OpenAPI spec): creation is synchronous and the volume
+	// comes back 201 already attached to targetVpsId; the platform picks the
+	// disk slot.
+	slot := f.pickFreeSlotLocked(req.TargetVPSID)
+	vol := api.Volume{
+		ID:     id,
+		Name:   req.Name,
+		SizeGB: req.SizeGB,
+		Status: api.VolumeStatusAttached,
+	}
+	vpsID := req.TargetVPSID
+	vol.AttachedVPSID = &vpsID
 	f.volumes[id] = vol
 	f.order = append(f.order, id)
+	f.slotByID[id] = slot
+	f.disks[vpsID] = append(f.disks[vpsID], api.Disk{ID: "vpsdisk_" + id, Name: slot, Type: "SCSI"})
 	f.writeJSON(w, http.StatusCreated, vol)
+}
+
+func (f *fakeHostUp) pickFreeSlotLocked(vpsID string) string {
+	used := map[string]bool{}
+	for _, d := range f.disks[vpsID] {
+		used[d.Name] = true
+	}
+	for n := 1; n <= api.DiskSlotMax; n++ {
+		if name := fmt.Sprintf("scsi%d", n); !used[name] {
+			return name
+		}
+	}
+	return "scsi1"
 }
 
 func (f *fakeHostUp) serveGet(w http.ResponseWriter, id string) {
@@ -117,13 +154,18 @@ func (f *fakeHostUp) serveList(w http.ResponseWriter) {
 }
 
 func (f *fakeHostUp) serveDelete(w http.ResponseWriter, id string) {
-	if _, ok := f.volumes[id]; !ok {
-		f.problem(w, http.StatusNotFound, "Not Found", "not_found")
+	vol, ok := f.volumes[id]
+	if !ok {
+		f.problem(w, http.StatusNotFound, "Not Found", "volume_not_found")
+		return
+	}
+	if vol.Status == api.VolumeStatusAttached {
+		f.problem(w, http.StatusBadRequest, "Bad Request", "volume_attached")
 		return
 	}
 	delete(f.volumes, id)
 	f.order = removeString(f.order, id)
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (f *fakeHostUp) serveAttach(w http.ResponseWriter, r *http.Request, id string) {
@@ -133,33 +175,56 @@ func (f *fakeHostUp) serveAttach(w http.ResponseWriter, r *http.Request, id stri
 
 	vol, ok := f.volumes[id]
 	if !ok {
-		f.problem(w, http.StatusNotFound, "Not Found", "not_found")
+		f.problem(w, http.StatusNotFound, "Not Found", "volume_not_found")
 		return
 	}
+	if req.VPSID == "" {
+		f.problem(w, http.StatusBadRequest, "Validation failed", "invalid_request")
+		return
+	}
+	if vol.Status == api.VolumeStatusAttached && derefString(vol.AttachedVPSID) == req.VPSID {
+		f.problem(w, http.StatusBadRequest, "Bad Request", "volume_already_attached")
+		return
+	}
+	// Attaching a volume that sits on another VPS moves it (real API):
+	// detach from the old VPS first.
 	if vol.Status == api.VolumeStatusAttached {
-		f.problem(w, http.StatusConflict, "Conflict", "already_attached")
+		f.detachVolumeLocked(&vol)
+	}
+	slot := req.DiskSlot
+	if slot == "" {
+		slot = "scsi1"
+	}
+	if !api.ValidDiskSlot(slot) {
+		f.problem(w, http.StatusBadRequest, "Validation failed", "invalid_request")
 		return
 	}
 	vol.Status = api.VolumeStatusAttached
 	vpsID := req.VPSID
 	vol.AttachedVPSID = &vpsID
 	f.volumes[id] = vol
-
-	diskName := req.DiskName
-	if diskName == "" {
-		diskName = "scsi1"
-	}
-	f.slotByID[id] = diskName
-	f.disks[vpsID] = append(f.disks[vpsID], api.Disk{ID: "vpsdisk_" + id, Name: diskName, Type: "SCSI"})
-	w.WriteHeader(http.StatusOK)
+	f.slotByID[id] = slot
+	f.disks[vpsID] = append(f.disks[vpsID], api.Disk{ID: "vpsdisk_" + id, Name: slot, Type: "SCSI"})
+	f.writeOperation(w)
 }
 
 func (f *fakeHostUp) serveDetach(w http.ResponseWriter, id string) {
 	vol, ok := f.volumes[id]
 	if !ok {
-		f.problem(w, http.StatusNotFound, "Not Found", "not_found")
+		f.problem(w, http.StatusNotFound, "Not Found", "volume_not_found")
 		return
 	}
+	if vol.Status != api.VolumeStatusAttached {
+		f.problem(w, http.StatusBadRequest, "Bad Request", "volume_not_attached")
+		return
+	}
+	f.detachVolumeLocked(&vol)
+	f.writeOperation(w)
+}
+
+// detachVolumeLocked removes the volume's disk and marks it available.
+func (f *fakeHostUp) detachVolumeLocked(vol *api.Volume) {
+	id := vol.ID
 	if slot, ok := f.slotByID[id]; ok {
 		if vpsID := derefString(vol.AttachedVPSID); vpsID != "<none>" {
 			f.disks[vpsID] = removeDisk(f.disks[vpsID], slot)
@@ -168,8 +233,35 @@ func (f *fakeHostUp) serveDetach(w http.ResponseWriter, id string) {
 	}
 	vol.Status = api.VolumeStatusAvailable
 	vol.AttachedVPSID = nil
-	f.volumes[id] = vol
-	w.WriteHeader(http.StatusOK)
+	f.volumes[id] = *vol
+}
+
+// writeOperation answers 202 with the queued-job envelope, as attach and
+// detach do in the real API. The job is immediately completed.
+func (f *fakeHostUp) writeOperation(w http.ResponseWriter) {
+	f.nextJob++
+	jobID := fmt.Sprintf("job_fake%03d", f.nextJob)
+	f.jobs[jobID] = true
+	f.writeJSON(w, http.StatusAccepted, api.Operation{
+		Status:  "queued",
+		JobID:   jobID,
+		PollURL: "/api/jobs/" + jobID,
+	})
+}
+
+func (f *fakeHostUp) serveJob(w http.ResponseWriter, jobID string) {
+	if _, ok := f.jobs[jobID]; !ok {
+		f.writeJSON(w, http.StatusNotFound, map[string]any{"code": "not_found", "message": "unknown job"})
+		return
+	}
+	f.writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data": api.Job{
+			JobID:       jobID,
+			Status:      "completed",
+			IsCompleted: true,
+		},
+	})
 }
 
 func (f *fakeHostUp) serveDisks(w http.ResponseWriter, vpsID string) {

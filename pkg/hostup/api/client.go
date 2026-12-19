@@ -24,6 +24,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -168,6 +169,12 @@ func retryAfter(header http.Header) (time.Duration, bool) {
 		}
 	}
 	return 0, false
+}
+
+// rootURL returns the server root, with the /api/v2 suffix removed. The
+// legacy jobs endpoint lives at /api/jobs/{id}, outside the v2 base path.
+func (c *Client) rootURL() string {
+	return strings.TrimSuffix(c.baseURL, "/api/v2")
 }
 
 // newRequest builds a request against the client's base URL. A non-nil body

@@ -52,6 +52,13 @@ func TestClassification(t *testing.T) {
 		{http.StatusConflict, "", IsConflict, true, "409 is conflict"},
 		{http.StatusBadRequest, "already_attached", IsConflict, true, "already_attached code is conflict"},
 		{http.StatusTooManyRequests, "", IsRateLimited, true, "429 is rate limited"},
+		{http.StatusBadRequest, "volume_already_attached", IsAlreadyAttached, true, "volume_already_attached (400)"},
+		{http.StatusBadRequest, "volume_not_attached", IsNotAttached, true, "volume_not_attached (400)"},
+		{http.StatusBadRequest, "volume_attached", IsVolumeAttached, true, "volume_attached (400)"},
+		{http.StatusConflict, "volume_operation_in_progress", IsOperationInProgress, true, "volume_operation_in_progress (409)"},
+		{http.StatusBadRequest, "volume_attached", IsAlreadyAttached, false, "volume_attached is not already-attached"},
+		{http.StatusBadRequest, "volume_not_attached", IsVolumeAttached, false, "volume_not_attached is not volume_attached"},
+		{http.StatusConflict, "", IsAlreadyAttached, false, "bare 409 is not already-attached"},
 		{http.StatusInternalServerError, "", IsNotFound, false, "500 is not not-found"},
 		{http.StatusOK, "", IsNotFound, false, "200 is not not-found"},
 	}

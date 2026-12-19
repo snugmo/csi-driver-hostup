@@ -10,15 +10,26 @@ import (
 	"time"
 )
 
-// Job models a long-running action result (GET /api/jobs/{id}). The schema
-// is not publicly documented (staff confirmation pending); only id and
-// status are modeled, and the terminal-status names below are provisional.
+// Job models a long-running action result. Per the OpenAPI spec the jobs
+// endpoint (GET /api/jobs/{jobId}, legacy, outside /api/v2) wraps the job
+// in a data envelope; errors from it are plain JSON {code, message}, not
+// Problem Details.
 type Job struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
+	JobID        string  `json:"jobId"`
+	Status       string  `json:"status"` // waiting | running | completed | failed
+	IsCompleted  bool    `json:"isCompleted"`
+	IsFailed     bool    `json:"isFailed"`
+	ProgressText string  `json:"progressText"`
+	Error        *string `json:"error"` // set when the job failed
 }
 
-// Terminal job statuses (provisional; HostUp has not confirmed the enum).
+// jobResponse is the data envelope of GET /api/jobs/{jobId}.
+type jobResponse struct {
+	Success bool `json:"success"`
+	Data    Job  `json:"data"`
+}
+
+// Terminal job statuses per the spec enum, plus defensive extras.
 var (
 	jobSucceeded = map[string]bool{"completed": true, "succeeded": true, "success": true}
 	jobFailed    = map[string]bool{"failed": true, "error": true}
@@ -45,28 +56,36 @@ func (o WaitOptions) withDefaults() WaitOptions {
 	return o
 }
 
-// WaitForJob polls GET /jobs/{id} until the job reaches a terminal status.
-// It returns the final job; failed jobs and timeouts produce errors.
+// WaitForJob polls the legacy jobs endpoint (GET /api/jobs/{id}, outside
+// the /api/v2 base path, so it is addressed via the client root URL) until
+// the job reaches a terminal status. It returns the final job; failed jobs
+// and timeouts produce errors.
 func (c *Client) WaitForJob(ctx context.Context, jobID string, opts WaitOptions) (*Job, error) {
 	opts = opts.withDefaults()
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 
 	for {
-		req, err := c.newRequest(ctx, http.MethodGet, "/jobs/"+url.PathEscape(jobID), nil)
+		target := c.rootURL() + "/api/jobs/" + url.PathEscape(jobID)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
 			return nil, err
 		}
-		var job Job
-		if err := c.doJSON(req, &job); err != nil {
+		var env jobResponse
+		if err := c.doJSON(req, &env); err != nil {
 			return nil, err
 		}
+		job := env.Data
 		status := strings.ToLower(job.Status)
-		if jobSucceeded[status] {
+		if job.IsCompleted || jobSucceeded[status] {
 			return &job, nil
 		}
-		if jobFailed[status] {
-			return &job, fmt.Errorf("hostup api: job %s %s", jobID, job.Status)
+		if job.IsFailed || jobFailed[status] {
+			msg := "Job failed."
+			if job.Error != nil && *job.Error != "" {
+				msg = *job.Error
+			}
+			return nil, fmt.Errorf("hostup api: job %s %s: %s", jobID, job.Status, msg)
 		}
 		if err := sleepCtx(ctx, opts.Interval); err != nil {
 			return nil, fmt.Errorf("hostup api: job %s did not complete within %s (last status %q): %w",

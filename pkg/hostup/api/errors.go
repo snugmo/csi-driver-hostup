@@ -85,9 +85,9 @@ func (e *APIError) RequestID() string {
 	return e.Problem.RequestID
 }
 
-// The HostUp error-code vocabulary is not publicly documented (staff
-// confirmation pending), so classification relies primarily on HTTP status
-// codes; code matching is a best-effort extension point.
+// The error-code vocabulary is documented per endpoint in the OpenAPI spec
+// (docs/openapi.json). Classification relies primarily on HTTP status codes,
+// extended with the stable codes relevant to volume management.
 func isAPIError(err error, pred func(*APIError) bool) bool {
 	var ae *APIError
 	if errors.As(err, &ae) {
@@ -120,6 +120,39 @@ func IsConflict(err error) bool {
 func IsRateLimited(err error) bool {
 	return isAPIError(err, func(ae *APIError) bool {
 		return ae.StatusCode == http.StatusTooManyRequests
+	})
+}
+
+// IsAlreadyAttached reports whether err indicates the volume is already
+// attached to the target VPS (400 volume_already_attached).
+func IsAlreadyAttached(err error) bool {
+	return isAPIError(err, func(ae *APIError) bool {
+		return codeHas(ae.Code(), "volume_already_attached", "already_attached")
+	})
+}
+
+// IsNotAttached reports whether err indicates the volume is not attached to
+// any VPS (400 volume_not_attached), e.g. detaching an available volume.
+func IsNotAttached(err error) bool {
+	return isAPIError(err, func(ae *APIError) bool {
+		return codeHas(ae.Code(), "volume_not_attached", "not_attached")
+	})
+}
+
+// IsVolumeAttached reports whether err indicates a delete was refused
+// because the volume is still attached (400 volume_attached).
+func IsVolumeAttached(err error) bool {
+	return isAPIError(err, func(ae *APIError) bool {
+		return codeHas(ae.Code(), "volume_attached") && !codeHas(ae.Code(), "volume_not_attached")
+	})
+}
+
+// IsOperationInProgress reports whether err indicates another operation on
+// the same volume is still running (409 volume_operation_in_progress).
+// Retrying after the running job finishes should succeed.
+func IsOperationInProgress(err error) bool {
+	return isAPIError(err, func(ae *APIError) bool {
+		return codeHas(ae.Code(), "volume_operation_in_progress", "operation_in_progress")
 	})
 }
 

@@ -11,8 +11,10 @@ import (
 	"testing"
 )
 
-// observedVolumeJSON is a real GET /volumes/{id} response (2026-12-18).
-const observedVolumeJSON = `{"id":"vol_06h8hnpras7a6xhepkkn1kw2h8","displayId":"vm-11681-disk-3","name":"vm-11681-disk-3","sizeGb":10,"status":"attached","attachedVpsId":"vps_06eyv7ycnkvpp0tvcdw23nyghc","actions":{"canAttach":{"allowed":true,"reason":null},"canDetach":{"allowed":true,"reason":null},"canDelete":{"allowed":false,"reason":"Detach this volume before deleting it."}},"createdAt":null}`
+// observedVolumeJSON is a real GET /volumes/{id} response. The original
+// (2026-12-18) ID vol_06h8k5r4ksvymtmnq9b2vkwcmm was retired by HostUp on
+// 2026-12-19 (ID-reuse bug); this is the replacement ID for the same disk.
+const observedVolumeJSON = `{"id":"vol_06h8k5r4ksvymtmnq9b2vkwcmm","displayId":"vm-11681-disk-3","name":"vm-11681-disk-3","sizeGb":10,"status":"attached","attachedVpsId":"vps_06eyv7ycnkvpp0tvcdw23nyghc","actions":{"canAttach":{"allowed":true,"reason":null},"canDetach":{"allowed":true,"reason":null},"canDelete":{"allowed":false,"reason":"Detach this volume before deleting it."}},"createdAt":null}`
 
 func TestGetVolume(t *testing.T) {
 	var path string
@@ -23,14 +25,14 @@ func TestGetVolume(t *testing.T) {
 	defer srv.Close()
 
 	c := newTestClient(t, srv)
-	vol, err := c.GetVolume(context.Background(), "vol_06h8hnpras7a6xhepkkn1kw2h8")
+	vol, err := c.GetVolume(context.Background(), "vol_06h8k5r4ksvymtmnq9b2vkwcmm")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != "/volumes/vol_06h8hnpras7a6xhepkkn1kw2h8" {
+	if path != "/volumes/vol_06h8k5r4ksvymtmnq9b2vkwcmm" {
 		t.Errorf("path = %q", path)
 	}
-	if vol.ID != "vol_06h8hnpras7a6xhepkkn1kw2h8" || vol.SizeGB != 10 || vol.Status != VolumeStatusAttached {
+	if vol.ID != "vol_06h8k5r4ksvymtmnq9b2vkwcmm" || vol.SizeGB != 10 || vol.Status != VolumeStatusAttached {
 		t.Errorf("volume = %+v", vol)
 	}
 	if vol.AttachedVPSID == nil || *vol.AttachedVPSID != "vps_06eyv7ycnkvpp0tvcdw23nyghc" {
@@ -120,18 +122,20 @@ func TestCreateVolume(t *testing.T) {
 	defer srv.Close()
 
 	c := newTestClient(t, srv)
-	vol, err := c.CreateVolume(context.Background(), CreateVolumeRequest{Name: "pvc-abc-def", SizeGB: 13})
+	vol, err := c.CreateVolume(context.Background(), CreateVolumeRequest{
+		Name: "pvc-abc-def", SizeGB: 13, TargetVPSID: "vps_1",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if vol.ID == "" {
 		t.Error("volume not parsed")
 	}
-	if gotBody["sizeGb"] != float64(13) || gotBody["name"] != "pvc-abc-def" {
+	if gotBody["sizeGb"] != float64(13) || gotBody["name"] != "pvc-abc-def" || gotBody["targetVpsId"] != "vps_1" {
 		t.Errorf("body = %v", gotBody)
 	}
 	if _, ok := gotBody["vpsId"]; ok {
-		t.Errorf("vpsId should be omitted when nil: %v", gotBody)
+		t.Errorf("create body must use targetVpsId, not vpsId: %v", gotBody)
 	}
 }
 
@@ -141,36 +145,51 @@ func TestAttachDetach(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method, path = r.Method, r.URL.Path
 		body, _ = io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusOK)
+		// Per the OpenAPI spec both actions answer 202 with a queued job.
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"operation":{"status":"queued","jobId":"job_9","pollUrl":"/api/jobs/job_9"}}`))
 	}))
 	defer srv.Close()
 
 	c := newTestClient(t, srv)
 
-	err := c.AttachVolume(context.Background(), AttachVolumeRequest{VolumeID: "vol_1", VPSID: "vps_1", DiskName: "scsi1"})
+	op, err := c.AttachVolume(context.Background(), AttachVolumeRequest{VolumeID: "vol_1", VPSID: "vps_1", DiskSlot: "scsi1"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if op.JobID != "job_9" {
+		t.Errorf("operation = %+v, want jobId job_9", op)
 	}
 	if method != http.MethodPost || path != "/volumes/vol_1/actions/attach" {
 		t.Errorf("attach: %s %s", method, path)
 	}
 	var attachBody map[string]any
 	_ = json.Unmarshal(body, &attachBody)
-	if attachBody["vpsId"] != "vps_1" || attachBody["diskName"] != "scsi1" {
+	if attachBody["vpsId"] != "vps_1" || attachBody["diskSlot"] != "scsi1" {
 		t.Errorf("attach body = %v", attachBody)
 	}
 
-	err = c.DetachVolume(context.Background(), "vol_1")
+	op, err = c.DetachVolume(context.Background(), "vol_1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if op.JobID != "job_9" {
+		t.Errorf("operation = %+v", op)
 	}
 	if method != http.MethodPost || path != "/volumes/vol_1/actions/detach" {
 		t.Errorf("detach: %s %s", method, path)
 	}
+	if len(body) != 0 {
+		t.Errorf("detach must send no body, got %q", body)
+	}
 
 	// Incomplete attach request is rejected client-side.
-	if err := c.AttachVolume(context.Background(), AttachVolumeRequest{VolumeID: "vol_1"}); err == nil {
+	if _, err := c.AttachVolume(context.Background(), AttachVolumeRequest{VolumeID: "vol_1"}); err == nil {
 		t.Error("want error for incomplete attach request")
+	}
+	// Slots outside scsi1..scsi6 are rejected client-side.
+	if _, err := c.AttachVolume(context.Background(), AttachVolumeRequest{VolumeID: "vol_1", VPSID: "vps_1", DiskSlot: "scsi7"}); err == nil {
+		t.Error("want error for slot scsi7")
 	}
 }
 
@@ -179,8 +198,9 @@ func TestDeleteVolume(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method, path = r.Method, r.URL.Path
 		if path == "/volumes/vol_attached" {
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"title":"Conflict","code":"volume_attached","detail":"Detach this volume before deleting it."}`))
+			// Per the OpenAPI spec: 400 volume_attached.
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"title":"Bad Request","code":"volume_attached","detail":"Detach this volume before deleting it."}`))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -197,8 +217,8 @@ func TestDeleteVolume(t *testing.T) {
 	}
 
 	err := c.DeleteVolume(context.Background(), "vol_attached")
-	if !IsConflict(err) {
-		t.Fatalf("err = %v, want conflict", err)
+	if !IsVolumeAttached(err) {
+		t.Fatalf("err = %v, want volume_attached", err)
 	}
 	if !strings.Contains(err.Error(), "Detach this volume") {
 		t.Errorf("err = %v, want reason", err)

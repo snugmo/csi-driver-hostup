@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -63,7 +64,7 @@ func TestControllerGetCapabilities(t *testing.T) {
 
 func TestCreateVolume(t *testing.T) {
 	f := newFakeHostUp(t)
-	d := testDriver(t, f, Config{})
+	d := testDriver(t, f, Config{VPSID: "vps_target"})
 
 	resp, err := d.CreateVolume(context.Background(), createReq("pvc-abc", 10))
 	if err != nil {
@@ -80,22 +81,55 @@ func TestCreateVolume(t *testing.T) {
 	if vol.GetCapacityBytes() != int64(10)<<30 {
 		t.Errorf("capacity = %d, want %d", vol.GetCapacityBytes(), int64(10)<<30)
 	}
-	if vol.GetVolumeContext()["sizeGb"] != "10" {
-		t.Errorf("volumeContext = %v", vol.GetVolumeContext())
+	if vc := vol.GetVolumeContext(); vc["sizeGb"] != "10" || vc["hostupVpsId"] != "vps_target" {
+		t.Errorf("volumeContext = %v", vc)
 	}
-	// The fake should hold exactly one available volume named after the token.
+	// HostUp create is synchronous and returns the volume already attached
+	// to the target VPS (OpenAPI spec, 2026-12-19).
 	if len(f.order) != 1 {
 		t.Fatalf("fake holds %d volumes, want 1", len(f.order))
 	}
 	stored := f.volumes[hostupID]
-	if stored.Name != token || stored.SizeGB != 10 || stored.Status != api.VolumeStatusAvailable {
+	if stored.Name != token || stored.SizeGB != 10 || stored.Status != api.VolumeStatusAttached {
 		t.Errorf("stored volume = %+v", stored)
+	}
+	if derefString(stored.AttachedVPSID) != "vps_target" {
+		t.Errorf("attachedVpsId = %q, want vps_target", derefString(stored.AttachedVPSID))
+	}
+}
+
+func TestCreateVolumeUsesTopology(t *testing.T) {
+	f := newFakeHostUp(t)
+	d := testDriver(t, f, Config{NodeVPS: map[string]string{"node9": "vps_nine"}})
+
+	req := createReq("pvc-topo", 10)
+	req.AccessibilityRequirements = &csi.TopologyRequirement{
+		Preferred: []*csi.Topology{
+			{Segments: map[string]string{topologyKeyHostname: "node9"}},
+		},
+	}
+	resp, err := d.CreateVolume(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := f.volumes[mustHostupID(t, resp.GetVolume().GetVolumeId())]
+	if derefString(stored.AttachedVPSID) != "vps_nine" {
+		t.Errorf("attachedVpsId = %q, want vps_nine (from topology)", derefString(stored.AttachedVPSID))
+	}
+}
+
+func TestCreateVolumeNoTarget(t *testing.T) {
+	f := newFakeHostUp(t)
+	d := testDriver(t, f, Config{}) // no NodeVPS, no VPSID, no topology
+
+	if _, err := d.CreateVolume(context.Background(), createReq("pvc-noTarget", 10)); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("code = %v, want InvalidArgument (no target VPS resolvable)", status.Code(err))
 	}
 }
 
 func TestCreateVolumeIdempotent(t *testing.T) {
 	f := newFakeHostUp(t)
-	d := testDriver(t, f, Config{})
+	d := testDriver(t, f, Config{VPSID: "vps_target"})
 	ctx := context.Background()
 
 	r1, err := d.CreateVolume(ctx, createReq("pvc-dup", 12))
@@ -116,7 +150,7 @@ func TestCreateVolumeIdempotent(t *testing.T) {
 
 func TestCreateVolumeSizeBounds(t *testing.T) {
 	f := newFakeHostUp(t)
-	d := testDriver(t, f, Config{})
+	d := testDriver(t, f, Config{VPSID: "vps_target"})
 	ctx := context.Background()
 
 	if _, err := d.CreateVolume(ctx, createReq("pvc-small", 5)); status.Code(err) != codes.InvalidArgument {
@@ -143,7 +177,7 @@ func TestCreateVolumeSizeBounds(t *testing.T) {
 
 func TestDeleteVolume(t *testing.T) {
 	f := newFakeHostUp(t)
-	d := testDriver(t, f, Config{})
+	d := testDriver(t, f, Config{VPSID: "vps_target"})
 	ctx := context.Background()
 
 	created, err := d.CreateVolume(ctx, createReq("pvc-del", 10))
@@ -152,6 +186,18 @@ func TestDeleteVolume(t *testing.T) {
 	}
 	handle := created.GetVolume().GetVolumeId()
 
+	// Creates come back attached; the API refuses to delete attached
+	// volumes (400 volume_attached), so delete must report Aborted first.
+	if _, err := d.DeleteVolume(ctx, &csi.DeleteVolumeRequest{VolumeId: handle}); status.Code(err) != codes.Aborted {
+		t.Errorf("delete of attached volume: code = %v, want Aborted", status.Code(err))
+	}
+
+	// After unpublish the volume is detached and deletable.
+	if _, err := d.ControllerUnpublishVolume(ctx, &csi.ControllerUnpublishVolumeRequest{
+		VolumeId: handle, NodeId: "node1",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.DeleteVolume(ctx, &csi.DeleteVolumeRequest{VolumeId: handle}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,15 +269,13 @@ func TestControllerPublishVolume(t *testing.T) {
 	f := newFakeHostUp(t)
 	f.putRootDisk("vps_target")
 	d := testDriver(t, f, Config{NodeVPS: map[string]string{"node1": "vps_target"}})
-	ctx := context.Background()
 
-	created, err := d.CreateVolume(ctx, createReq("pvc-pub", 10))
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle := created.GetVolume().GetVolumeId()
+	// An available (detached) volume, e.g. one reused after a previous
+	// unpublish. Publish must attach it to the node's VPS.
+	f.putVolume(api.Volume{ID: "vol_pub", Name: deriveToken("pvc-pub"), SizeGB: 10, Status: api.VolumeStatusAvailable})
+	handle := makeHandle("vol_pub", deriveToken("pvc-pub"))
 
-	pubResp, err := d.ControllerPublishVolume(ctx, &csi.ControllerPublishVolumeRequest{
+	pubResp, err := d.ControllerPublishVolume(context.Background(), &csi.ControllerPublishVolumeRequest{
 		VolumeId: handle, NodeId: "node1", VolumeCapability: mountCap(),
 	})
 	if err != nil {
@@ -240,10 +284,10 @@ func TestControllerPublishVolume(t *testing.T) {
 	if pubResp.GetPublishContext()["hostupVpsId"] != "vps_target" {
 		t.Errorf("publishContext = %v, want hostupVpsId=vps_target", pubResp.GetPublishContext())
 	}
-	if pubResp.GetPublishContext()["hostupDiskName"] != "scsi1" {
-		t.Errorf("publishContext = %v, want hostupDiskName=scsi1 (first free slot)", pubResp.GetPublishContext())
+	if pubResp.GetPublishContext()["hostupDiskSlot"] != "scsi1" {
+		t.Errorf("publishContext = %v, want hostupDiskSlot=scsi1 (first free slot)", pubResp.GetPublishContext())
 	}
-	vol := f.volumes[mustHostupID(t, handle)]
+	vol := f.volumes["vol_pub"]
 	if vol.Status != api.VolumeStatusAttached {
 		t.Errorf("status = %q, want attached", vol.Status)
 	}
@@ -252,6 +296,26 @@ func TestControllerPublishVolume(t *testing.T) {
 	}
 	if f.attachCalls != 1 {
 		t.Errorf("attachCalls = %d, want 1", f.attachCalls)
+	}
+}
+
+func TestControllerPublishSlotsExhausted(t *testing.T) {
+	f := newFakeHostUp(t)
+	d := testDriver(t, f, Config{VPSID: "vps_target"})
+	for n := 0; n <= api.DiskSlotMax; n++ {
+		f.putDisk("vps_target", api.Disk{ID: fmt.Sprintf("vpsdisk_%d", n), Name: fmt.Sprintf("scsi%d", n), Type: "SCSI"})
+	}
+	f.putVolume(api.Volume{ID: "vol_full", Name: deriveToken("pvc-full"), SizeGB: 10, Status: api.VolumeStatusAvailable})
+
+	handle := makeHandle("vol_full", deriveToken("pvc-full"))
+	_, err := d.ControllerPublishVolume(context.Background(), &csi.ControllerPublishVolumeRequest{
+		VolumeId: handle, NodeId: "node1",
+	})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("code = %v, want FailedPrecondition (all scsi1..scsi%d occupied)", status.Code(err), api.DiskSlotMax)
+	}
+	if f.attachCalls != 0 {
+		t.Errorf("attachCalls = %d, want 0", f.attachCalls)
 	}
 }
 
