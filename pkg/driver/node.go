@@ -44,12 +44,31 @@ const (
 )
 
 // NodeGetInfo reports this node's identity. The Kubernetes node name (injected
-// via --node-name) is used as the CSI node ID.
+// via --node-name) is used as the CSI node ID and reported as
+// kubernetes.io/hostname topology. The topology is what makes
+// WaitForFirstConsumer work: kubelet propagates it to the CSINode object, and
+// the scheduler/external-provisioner pass it back in CreateVolume, where it
+// selects the target VPS (create requires targetVpsId).
 func (d *Driver) NodeGetInfo(_ context.Context, _ *csi.NodeGetInfoRequest) (*csi.NodeGetInfoResponse, error) {
 	if d.cfg.NodeName == "" {
 		return nil, status.Error(codes.Internal, "node name is not configured (--node-name)")
 	}
-	return &csi.NodeGetInfoResponse{NodeId: d.cfg.NodeName}, nil
+	return &csi.NodeGetInfoResponse{
+		NodeId: d.cfg.NodeName,
+		AccessibleTopology: &csi.Topology{
+			Segments: map[string]string{topologyKeyHostname: d.cfg.NodeName},
+		},
+	}, nil
+}
+
+// nodeVPSID resolves this node's HostUp VPS: the node→VPS mapping wins
+// (shared ConfigMap with the controller), --vps-id is the single-node
+// fallback. "" means unconfigured.
+func (d *Driver) nodeVPSID() string {
+	if v, ok := d.cfg.NodeVPS[d.cfg.NodeName]; ok && v != "" {
+		return v
+	}
+	return d.cfg.VPSID
 }
 
 // NodeGetCapabilities advertises stage/unstage. Expansion is deferred past
@@ -151,13 +170,14 @@ func (d *Driver) NodeUnstageVolume(ctx context.Context, req *csi.NodeUnstageVolu
 // checked by size, root disk and CD-ROMs excluded) with the stable by-id
 // symlink, then waits for that symlink to appear.
 func (d *Driver) resolveDevice(ctx context.Context, sizeGB int) (string, error) {
-	if d.cfg.VPSID == "" {
+	vpsID := d.nodeVPSID()
+	if vpsID == "" {
 		return "", status.Error(codes.FailedPrecondition,
-			"node plugin is not configured with its HostUp VPS ID (--vps-id)")
+			"node plugin is not configured with its HostUp VPS ID (--vps-id or a --node-vps entry for this node)")
 	}
-	disks, err := d.client.GetDisks(ctx, d.cfg.VPSID)
+	disks, err := d.client.GetDisks(ctx, vpsID)
 	if err != nil {
-		return "", status.Errorf(codes.Internal, "list disks of %s: %v", d.cfg.VPSID, err)
+		return "", status.Errorf(codes.Internal, "list disks of %s: %v", vpsID, err)
 	}
 
 	var candidates []string
@@ -174,13 +194,13 @@ func (d *Driver) resolveDevice(ctx context.Context, sizeGB int) (string, error) 
 	switch len(candidates) {
 	case 0:
 		return "", status.Errorf(codes.NotFound,
-			"no disk of size %d GiB attached to %s; is the volume attached to this node?", sizeGB, d.cfg.VPSID)
+			"no disk of size %d GiB attached to %s; is the volume attached to this node?", sizeGB, vpsID)
 	case 1:
 		// exactly one candidate; fall through
 	default:
 		return "", status.Errorf(codes.FailedPrecondition,
 			"%d disks of size %d GiB attached to %s; equal-size volumes are indistinguishable (HostUp disks carry no volume ID)",
-			len(candidates), sizeGB, d.cfg.VPSID)
+			len(candidates), sizeGB, vpsID)
 	}
 	return d.waitForDevice(ctx, candidates[0])
 }

@@ -229,10 +229,25 @@ func TestNodeGetInfo(t *testing.T) {
 	if resp.GetNodeId() != "node-7" {
 		t.Errorf("nodeId = %q, want node-7", resp.GetNodeId())
 	}
+	// WaitForFirstConsumer depends on this topology reaching the CSINode.
+	if got := resp.GetAccessibleTopology().GetSegments()[topologyKeyHostname]; got != "node-7" {
+		t.Errorf("accessibleTopology[%s] = %q, want node-7", topologyKeyHostname, got)
+	}
 
 	d2, _ := nodeDriver(t, f, Config{}) // no node name
 	if _, err := d2.NodeGetInfo(context.Background(), &csi.NodeGetInfoRequest{}); status.Code(err) != codes.Internal {
 		t.Errorf("missing node name: code = %v, want Internal", status.Code(err))
+	}
+}
+
+func TestNodeStageVolumeUsesNodeVPSMapping(t *testing.T) {
+	f := newFakeHostUp(t)
+	f.putRootDisk("vps_mapped")
+	f.putDisk("vps_mapped", api.Disk{Name: "scsi1", Capacity: api.DiskCapacity{TotalGB: 10}})
+	// Node resolves its VPS from the mapping, not --vps-id.
+	d, _ := nodeDriver(t, f, Config{NodeName: "node-7", NodeVPS: map[string]string{"node-7": "vps_mapped"}})
+	if _, err := d.NodeStageVolume(context.Background(), stageReq(10, "/staging")); err != nil {
+		t.Fatalf("stage via node→VPS mapping should succeed, got %v", err)
 	}
 }
 
