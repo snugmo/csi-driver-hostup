@@ -79,10 +79,10 @@ cloud-specific integration code in user workloads.
 | CSI call | Driver behavior |
 |---|---|
 | `Identity` (probe/get info) | Report driver name, version, capabilities |
-| `CreateVolume` | `POST /api/v2/volumes` (10–1000 GB, optional name); poll `GET /api/v2/volumes/{id}` until settled |
-| `DeleteVolume` | `DELETE /api/v2/volumes/{id}` (idempotent: succeed if already gone) |
-| `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` to the node's VPS + disk slot; verify via volume status / `GET /api/v2/vps/{id}/disks` |
-| `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach` keeping the volume; verify via volume state (idempotent) |
+| `CreateVolume` | `POST /api/v2/volumes` (`targetVpsId` + `sizeGb`, 10–1000 GiB); **synchronous** — 201 returns it already attached; target from the CSI topology or `--vps-id` |
+| `DeleteVolume` | `DELETE /api/v2/volumes/{id}` (idempotent: succeed if already gone; `volume_attached` → retryable) |
+| `ControllerPublishVolume` | `POST /api/v2/volumes/{id}/actions/attach` (`vpsId` + `diskSlot` scsi1–scsi6); 202 + job; verify via volume status / `GET /api/v2/vps/{id}/disks`. Normally a no-op because create already attaches |
+| `ControllerUnpublishVolume` | `POST /api/v2/volumes/{id}/actions/detach` keeping the volume; 202 + job; wait for the job and confirm `available` (idempotent) |
 | `ControllerExpandVolume` (deferred, post-v0.1) | `POST /api/v2/vps/{vpsId}/actions/resize-disk` (diskId, sizeGb, incremental) |
 | `NodeExpandVolume` (deferred, post-v0.1) | Grow the filesystem on the node (e.g. `resize2fs`) |
 | `NodeStageVolume` | Wait for the device to appear on the node; create filesystem if needed |
@@ -98,14 +98,15 @@ below (the device serial identifier is still unconfirmed).
 - **Rate limits.** ~300 API requests per 5 minutes **per key** — the limit
   is per key, so controller and node plugin should use separate keys (each
   gets its own allowance). Tight for clusters with many PVCs: cache recent
-  reads, avoid polling storms, and handle 429 generically (retryable;
-  honour `Retry-After`; else exponential backoff with jitter — response
-  shape undocumented).
-- **Asynchronous operations.** Actions are asynchronous, but HostUp advises
-  polling `GET /api/v2/volumes/{id}` (and `GET /api/v2/vps/{id}/disks`)
-  rather than trusting action responses; the job endpoint
-  (`GET /api/jobs/{jobId}`) is a secondary mechanism. The driver must poll
-  with sensible timeouts and propagate progress to CSI callers.
+  reads, avoid polling storms, and handle 429 (retryable; per the OpenAPI
+  spec 429s carry `Retry-After` seconds plus `X-RateLimit-*` headers; the
+  driver honours `Retry-After`, else exponential backoff with jitter).
+- **Asynchronous operations.** Attach/detach answer 202 with a queued job
+  (`operation.jobId`, `operation.pollUrl`); poll `GET /api/jobs/{jobId}`
+  (legacy endpoint, outside `/api/v2`, payload wrapped in `data`) until
+  `completed`/`failed`. Create is the exception: it is **synchronous**
+  (201 with the volume already attached). Volume data can be up to 30 s
+  stale, so verify final state via `GET /api/v2/volumes/{id}`.
 - **Authentication and scopes.** The API key is a powerful credential.
   Required scopes: `read:vm` (list/get), `write:storage` (create/delete), and
   `write:vm` + `write:storage` (attach/detach). There is no volumes-only
@@ -114,9 +115,14 @@ below (the device serial identifier is still unconfirmed).
 - **Idempotency.** CSI requires `CreateVolume` (with the same name/parameters)
   and delete/unpublish operations to be safe to retry. HostUp's job model and
   stable error codes help here, but the mapping must be designed carefully.
-- **Single-node semantics.** Volumes can only be attached to one VPS at a
-  time; moving a volume is detach-then-attach. Attaching while the volume is
-  attached elsewhere is not a move (exact API behavior/error undocumented).
+  **Names can repeat** (support, 2026-12-19): name matching is a
+  best-effort idempotency aid, not an identity guarantee.
+- **Single-node semantics.** A volume is attached to one VPS at a time, but
+  the API implements *move* as a single attach call to a different VPS (data
+  kept). The driver still refuses cross-VPS publishes in v0.1: a move is
+  only safe when the other node has unmounted the volume (support's move
+  flow: unmount → detach → wait for `available` + `attachedVpsId` null →
+  attach to a free slot).
 - **Pay-as-you-go only.** Volumes attach only to pay-as-you-go VPSes; the
   driver should pre-check and fail with a clear message otherwise.
 - **Detach is unguarded.** HostUp does not check whether the guest is using
@@ -126,11 +132,13 @@ below (the device serial identifier is still unconfirmed).
 - **No volume update operation.** The volume name is set at creation and
   cannot be changed; idempotent `CreateVolume` must list volumes and match
   on name.
-- **Volume IDs can be reused.** A deleted volume's ID was observed on a
-  later unrelated volume (2026-12-18). The driver must never act on an ID
-  alone: carry an identity token in the volume name/handle, verify
-  attributes before every mutation, and fail safe on mismatch. See design
-  notes.
+- **Volume ID reuse (fixed platform-side, 2026-12-19).** A deleted
+  volume's ID was observed on a later unrelated volume; HostUp traced it to
+  two API bugs (volume ID derived from the disk slot; a new disk inheriting
+  an old volume ID when the storage name was reused) and fixed both for new
+  volumes. IDs are now stable through detach, reattach and verified moves,
+  and recreating a deleted volume yields a fresh ID. The driver keeps its
+  identity-token verification as defense in depth. See design notes.
 - **Provisioning quota.** The account storage allowance (GB) is the
   practical limit; per-server quota is readable via
   `GET /api/v2/vps/{id}/storage-quota`. Surface quota errors clearly.
@@ -227,6 +235,38 @@ server (pick the provisioning host deliberately). Remaining with staff:
 schemas (name field/uniqueness, status enums, error codes),
 duplicate-guard and 429-shape confirmation, create-with-server
 confirmation, incremental streaming confirmation, resize 1000 GB cap.
+
+Round 4 (2026-12-19): HostUp shipped the machine-readable OpenAPI spec
+(`https://developer.hostup.se/openapi.json`, vendored at
+`docs/openapi.json`) and fixed the two ID-reuse bugs. Nearly all staff
+pendings are resolved:
+
+15. **Create semantics:** `POST /api/v2/volumes` requires `targetVpsId` +
+    `sizeGb` (whole GiB, 10–1000) and is synchronous — 201 returns the
+    volume already attached; the platform picks the disk slot. Support
+    recommends `WaitForFirstConsumer`; the driver resolves the target from
+    the CSI request topology with `--vps-id` as fallback.
+16. **Status enum:** `available`, `attached`, `creating`, `deleting`,
+    `error` (OpenAPI spec).
+17. **Error codes are documented per endpoint** (RFC 7807 with stable
+    `code`): e.g. `volume_already_attached`/`volume_not_attached`/
+    `volume_attached` (400), `volume_operation_in_progress` (409),
+    `disk_limit_exceeded`/`cloud_access_disabled` (403),
+    `vps_not_found`/`volume_not_found` (404), `upstream_failed` (502).
+    Support additionally reports `409 disk_slot_occupied` for occupied
+    attach slots; that code is **not** in the spec — the driver treats
+    unknown 409s as retryable rather than branching on it.
+18. **Slots:** attach accepts `diskSlot` `scsi1`–`scsi6` only (default
+    `scsi1`) and does not check slot availability — the driver picks a free
+    slot from `GET /api/v2/vps/{id}/disks` and fails when all six are used.
+19. **Names can repeat:** do not rely on name matching alone for retries.
+20. **429 shape:** `Retry-After` seconds plus `X-RateLimit-*` headers.
+21. **Volume ID reuse:** root-caused to two platform bugs, both fixed for
+    new volumes; the affected legacy volume got a fresh ID
+    (`vol_06h8k5r4ksvymtmnq9b2vkwcmm`; the reused ID now returns 404).
+22. **Sponsorship:** HostUp does not offer sponsorship/testing credits;
+    e2e testing stays on the user's personal account (test bed
+    `outpost.nlgd.se`).
 
 ## References
 

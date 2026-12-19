@@ -1,8 +1,9 @@
 # Implementation Work Plan (DRAFT)
 
-> **Status:** Phases 0–2 complete (research, scaffolding, API client); Phase 3
-> onward not started. Companion to [purpose-and-scope.md](purpose-and-scope.md)
-> and [design-notes.md](design-notes.md). Task ordering reflects dependencies;
+> **Status:** Phases 0–4 complete (research, scaffolding, API client,
+> Identity+Controller services, Node service); Phase 5 (deployment manifests)
+> next. Companion to [purpose-and-scope.md](purpose-and-scope.md) and
+> [design-notes.md](design-notes.md). Task ordering reflects dependencies;
 > each phase lists its deliverable and acceptance criteria, and completed
 > phases carry a dated status block so progress can be checked off.
 
@@ -111,6 +112,22 @@ explicitly deferred with rationale.
 > (separate controller/node keys), 429 shape undocumented;
 > create-then-detach fallback viable if create needs a server (pick the
 > provisioning host deliberately).
+>
+> **Round 4 (2026-12-19): HostUp published the OpenAPI spec**
+> (`docs/openapi.json`) **and fixed the ID-reuse bugs.** This closes the
+> remaining 0.1 items (field-level schemas, status enums, error codes,
+> 429 shape) and 0.5's parameter list. Key corrections implemented in
+> `pkg/hostup/api` + `pkg/driver`: create requires `targetVpsId` and is
+> synchronous (201, already attached — the poll-for-`available` assumption
+> was wrong); attach uses `diskSlot` (`scsi1`–`scsi6`, not `diskName`);
+> attach/detach are 202+job; `volume_already_attached`/`volume_not_attached`
+> are 400s; jobs live at `/api/jobs/{id}` outside `/api/v2`. Support
+> recommends `WaitForFirstConsumer` — Phase 5's StorageClass and CSIDriver
+> object must use it with the `kubernetes.io/hostname` topology key.
+> Names can repeat (name-matching idempotency is best-effort only).
+> `409 disk_slot_occupied` (support-reported) is absent from the spec.
+> The reused legacy volume got a fresh ID; the old one returns 404.
+> No sponsorship credits — e2e stays on the personal account.
 
 ## Phase 1 — Project scaffolding
 
@@ -213,6 +230,15 @@ Goal: dynamic provisioning + attachment working against the fake API.
 > in-memory fake of the volume/disk endpoints; `gofmt`/`vet`/`test`/`-race`/
 > `make lint` green (driver coverage ~79%). Open: 3.9 reconciler (candidate,
 > not started); Node service is Phase 4.
+>
+> **Conformance update (2026-12-19):** after the OpenAPI spec landed,
+> 3.3/3.5 were revised — `CreateVolume` resolves the target VPS from the
+> request topology (`--vps-id` fallback) and relies on the synchronous
+> 201-already-attached response; publish/unpublish handle the 202 job
+> envelopes and the documented 400/409 codes; slots are bounded to
+> scsi1–scsi6; delete-while-attached returns retryable `Aborted`. The fake
+> API used by tests now mirrors real semantics. See the Phase 0 round-4
+> status block.
 
 **Deliverable:** controller-side CSI surface functional against fake API.
 **Acceptance:** a scripted CSI client can create → attach → detach → delete a
@@ -262,10 +288,10 @@ Goal: installable on a real cluster.
 | # | Task | Notes |
 |---|------|-------|
 | 5.1 | RBAC | ServiceAccounts, Roles/ClusterRoles/Bindings (secrets, events, volumeattachments, nodes) |
-| 5.2 | `CSIDriver` object | `attachRequired: true`, driver name from Phase 0.5 |
+| 5.2 | `CSIDriver` object | `attachRequired: true`, driver name from Phase 0.5; declare the `kubernetes.io/hostname` topology key (create requires a target VPS; support recommends WaitForFirstConsumer) |
 | 5.3 | Node DaemonSet | Node plugin + `node-driver-registrar` + `livenessprobe` |
 | 5.4 | Controller StatefulSet | Controller + `external-provisioner` + `external-attacher` + `livenessprobe` |
-| 5.5 | API key Secret + example StorageClass | Documented secret shape; **separate keys for controller and node plugins** (rate limit is per key); StorageClass with the parameters from Phase 0.5 |
+| 5.5 | API key Secret + example StorageClass | Documented secret shape; **separate keys for controller and node plugins** (rate limit is per key); StorageClass with the parameters from Phase 0.5 and `volumeBindingMode: WaitForFirstConsumer` (support recommendation 2026-12-19) |
 | 5.6 | Deployment guide | `docs/deployment.md` with prerequisites (API key scope, cluster requirements) |
 
 **Deliverable:** `kubectl apply -f deploy/` brings the driver up.

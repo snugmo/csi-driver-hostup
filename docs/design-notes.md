@@ -53,23 +53,25 @@ v0.1** (decided 2026-12-18), so v0.1 does not ship the resizer sidecar or
 
 ### Provisioning
 
-1. `external-provisioner` observes a PVC and calls `CreateVolume`.
-2. Driver calls `POST /api/v2/volumes` with the requested size and a stable
-   name derived from the PVC identity (names are immutable; the volume ID
-   remains the identity). Retries list volumes and match on name before
-   creating.
-3. HostUp advises not to trust the create response: poll
-   `GET /api/v2/volumes/{id}` until the volume settles.
+1. With `WaitForFirstConsumer` the CO calls `CreateVolume` only after a pod
+   is scheduled, and passes the node in the request topology.
+2. Driver resolves node → VPS (injected mapping; `--vps-id` fallback) and
+   calls `POST /api/v2/volumes` with `targetVpsId`, `sizeGb`, and a stable
+   name derived from the PVC identity. Retries list volumes and match on
+   name before creating (best-effort: names can repeat).
+3. Create is synchronous: 201 returns the volume already attached to the
+   target VPS (the platform picks the disk slot).
 4. `CreateVolume` returns the volume ID as the volume handle.
 
 ### Attach
 
 1. Scheduler places a pod; `external-attacher` creates a `VolumeAttachment`.
-2. Driver picks a free disk slot (caller-side choice; free slots are
-   knowable beforehand) and calls
-   `POST /api/v2/volumes/{id}/actions/attach` targeting the node's VPS,
-   then verifies via `GET /api/v2/volumes/{id}` and
-   `GET /api/v2/vps/{id}/disks` (the attach response is undocumented).
+2. Normally a no-op: the volume was created attached to this node's VPS.
+   If it is `available` (e.g. after a previous unpublish), the driver picks
+   a free slot (`scsi1`–`scsi6`) from `GET /api/v2/vps/{id}/disks` and
+   calls `POST /api/v2/volumes/{id}/actions/attach` (`vpsId` + `diskSlot`),
+   waits on the returned job, then verifies via
+   `GET /api/v2/volumes/{id}` (API data can be up to 30 s stale).
    Pre-check server capability via action gates (`GET /api/v2/vps/{id}/details`).
 3. `ControllerPublishVolume` returns once the volume is attached.
 
@@ -85,21 +87,23 @@ v0.1** (decided 2026-12-18), so v0.1 does not ship the resizer sidecar or
 - **Errors:** parse RFC 7807 Problem Details and branch on the stable `code`
   field; map "not found" to CSI `NOT_FOUND` where appropriate (e.g. deleting an
   already-deleted volume must succeed).
-- **Jobs and state polling:** long-running actions generally return 202 +
-  job, but for volumes HostUp advises polling `GET /api/v2/volumes/{id}` and
-  `GET /api/v2/vps/{id}/disks` instead of trusting action responses.
-  Implement both a job poller and state polling, with configurable
-  timeout/backoff; surface failures as gRPC errors with actionable messages.
-- **Idempotency guards:** attach/detach idempotency is undocumented; read
-  volume state before acting and treat "already in the desired state" as
+- **Jobs and state polling:** attach/detach return 202 + job
+  (`GET /api/jobs/{jobId}`, legacy endpoint outside `/api/v2`, payload in
+  `data`); create is synchronous. Volume reads can be up to 30 s stale, so
+  wait on the job *and* confirm final volume state, with configurable
+  timeout/backoff; surface failures as gRPC errors with actionable
+  messages.
+- **Idempotency guards:** error codes are now documented (see the OpenAPI
+  section); still read volume state before acting and treat "already in
+  the desired state" (`volume_already_attached`, `volume_not_attached`) as
   success.
 - **Rate limits:** ~300 requests / 5 min **per key** (support-confirmed: the
   limit is per key, so the controller and the node plugin should use
   separate keys — each gets its own allowance). 300/5 min is tight for
   clusters with many PVCs: keep client-side caches of volume state (a read
-  from moments ago does not need repeating), and handle 429 generically —
-  retryable, honour `Retry-After` when present, otherwise exponential
-  backoff with jitter (response shape undocumented).
+  from moments ago does not need repeating), and handle 429 — per the spec
+  they carry `Retry-After` seconds plus `X-RateLimit-*` headers; honour
+  `Retry-After`, otherwise exponential backoff with jitter.
 - **IDs:** treat HostUp IDs as opaque strings (per HostUp guidance).
 
 ## Guest-side observations (manual attachment test, 2026-12-18)
@@ -270,14 +274,25 @@ Additional findings:
   ID reuse (see next section): the samples were different records, not one
   renamed volume, so the "names are immutable" claim stands.
 
-## Volume ID reuse (confirmed 2026-12-18)
+## Volume ID reuse (confirmed 2026-12-18; root-caused and fixed 2026-12-19)
 
 **Volume IDs can be recycled.** A deleted volume's ID
 (`vol_06h8hnpras7a6xhepkkn1kw2h8`) was observed on a later, unrelated
 13 GiB volume. The user's own records confirm the reuse shape: the first
-volume was deleted and its ID now sits on a different live volume. Support
-cannot verify from their side and has staff check the ID against the
-deleted volume's history; treat reuse as real until told otherwise.
+volume was deleted and its ID now sits on a different live volume.
+
+**Resolved 2026-12-19:** HostUp root-caused the reuse to two API bugs —
+the volume ID was derived from the disk slot number (so it could identify
+the wrong disk), and a newly created disk could inherit an old volume ID
+when the underlying storage name was reused. Both fixes are live for new
+volumes: creation verifies the actual allocated disk before returning its
+ID, recreating a deleted volume gives it a fresh ID, and the ID stays the
+same through detach, reattach and a verified move between servers. The
+affected legacy disk kept its data but got a replacement ID
+(`vol_06h8k5r4ksvymtmnq9b2vkwcmm`); the old ID is retired and returns 404.
+(HostUp also declined sponsorship credits for testing, so e2e work stays
+on the personal account.) The mitigations below remain in place as
+defense in depth.
 
 Treat every ID as untrustworthy until proven otherwise: an ID recorded at
 create can later address a different volume with different data. The
@@ -343,6 +358,57 @@ of exactly N GiB. Driver rule (now support-endorsed): take capacity from the gue
 count (statfs/blockdev) for `NodeGetVolumeStats` and PV capacity — never
 `sizeGb × 1000³`; use `sizeGb` only in provisioning requests.
 
+## OpenAPI specification (published 2026-12-19)
+
+HostUp published the machine-readable API spec at
+`https://developer.hostup.se/openapi.json` (vendored at
+`docs/openapi.json`, OpenAPI 3.1.0, 292 paths). It confirms and corrects
+several earlier assumptions; the client and controller were conformed to
+it in the "Conform client and controller to the confirmed OpenAPI schema"
+commit:
+
+- **Create is synchronous and needs a target:** `POST /api/v2/volumes`
+  requires `targetVpsId` + `sizeGb` (whole GiB, 10–1000; optional `name`
+  1–255 chars) and answers **201 with the volume already attached** — the
+  platform picks the disk slot. There is no `available` state after
+  create; the driver's poll-until-available was wrong. With
+  `WaitForFirstConsumer` (support's recommendation) the CO passes the
+  scheduled node in the request topology, which the driver maps to a VPS
+  via the node→VPS config; `--vps-id` is the fallback.
+- **Status enum:** `available`, `attached`, `creating`, `deleting`,
+  `error`. Volume IDs match `^vol_[0-9a-z]{26}$`.
+- **Attach:** body is `{vpsId, diskSlot}` — the field is `diskSlot`, not
+  `diskName`, and only `scsi1`–`scsi6` are valid (default `scsi1`). The
+  API does **not** check slot availability. Attach answers **202 with a
+  queued job** (`operation.{status,jobId,pollUrl}`); attaching a volume
+  that sits on another VPS **moves** it (data kept). Same-VPS attach →
+  400 `volume_already_attached`; concurrent op → 409
+  `volume_operation_in_progress`. Support also reports
+  `409 disk_slot_occupied` for occupied slots, a code absent from the
+  spec — handled as a generic retryable 409.
+- **Detach:** no body; 202 + job; 400 `volume_not_attached` when already
+  detached.
+- **Delete:** 204; attached volumes → 400 `volume_attached`; right after
+  a detach the API can still see the volume attached for up to **30 s**
+  (list/get data can be that stale) — delete retries with CSI `Aborted`
+  cover the window.
+- **Jobs:** `GET /api/jobs/{jobId}` is a legacy endpoint outside `/api/v2`
+  (attach/detach `pollUrl` points at it); payload wrapped in `data`,
+  statuses `waiting|running|completed|failed`; its errors are plain
+  `{code,message}`, not Problem Details.
+- **Problem Details:** `type/title/status/detail/code` are always
+  present; `code` is the stable branch key; 403s for missing scopes carry
+  `requiredScopes`. Documented volume codes include `invalid_request`,
+  `forbidden`, `cloud_access_disabled`, `disk_limit_exceeded`,
+  `vps_not_found`, `volume_not_found`, `upstream_failed` (502).
+- **429s** carry `Retry-After` seconds plus `X-RateLimit-*` headers.
+- **Resize (for the deferred fast follow-up):**
+  `POST /api/v2/vps/{id}/actions/resize-disk` takes `{diskId, sizeGb
+  (1–1000), incremental (default false)}`; `incremental: true` makes
+  `sizeGb` a delta. The disks list exposes `actions.canResize` /
+  `canExpand` gates and `disk.id` may be null when the slot could not be
+  read.
+
 ## Relationship to other HostUp repos
 
 Two sibling projects already talk to the HostUp v2 API:
@@ -406,18 +472,24 @@ Decided, based on HostUp support answers:
   intermittent (documented remedy is a VPS restart); wait/retry with a long
   timeout rather than failing fast.
 - **Create retries assume no server-side duplicate-name guard** (support:
-  design as if none; panel treats name as an optional label): create, then
-  list and match on the PVC-derived name; if multiple matches, resolve by
-  recorded size — a duplicate is a bookkeeping problem, not data loss.
-  Never blindly delete extras.
-- **Create-then-detach fallback (if create requires a server):** volumes
-  created with a server come up attached; detach-with-keep returns them to
-  `available` — a supported route, at the cost of an extra attach/detach
-  and a brief window on the wrong server. If needed, pick the provisioning
-  host deliberately rather than per-node creation.
+  design as if none; confirmed 2026-12-19 — *names can repeat*, so never
+  rely on name matching alone): create, then list and match on the
+  PVC-derived name; if multiple matches, resolve by recorded size — a
+  duplicate is a bookkeeping problem, not data loss. Never blindly delete
+  extras. With the platform's ID-stability fixes (2026-12-19) a single
+  name+size match is safe to reuse.
+- **Create target resolution (resolved 2026-12-19):** create *requires*
+  `targetVpsId` and comes back attached — the create-then-detach fallback
+  is no longer needed. Use `WaitForFirstConsumer` (support's
+  recommendation): the CO passes the scheduled node in the CSI topology and
+  the driver maps node → VPS via the injected mapping; `--vps-id` is the
+  single-node fallback. The CSIDriver object must declare the
+  `kubernetes.io/hostname` topology key (Phase 5).
 - **Volume state polling:** `GET /api/v2/volumes/{id}` exposes `status`
-  (observed: `attached`) and `attachedVpsId` — the driver's source of truth
-  for create/attach progress instead of trusting action responses.
+  and `attachedVpsId` — the driver's source of truth for attach/detach
+  progress. Create needs no polling (synchronous 201, already attached);
+  attach/detach wait on the returned job and then confirm the volume state
+  (API data can be up to 30 s stale).
 - **Detach keeps the volume (platform default):** controller-unpublish
   checks the volume's `canDetach` gate, calls the volume's detach action
   (no keep parameter expected), and requires the volume to read back as
@@ -439,15 +511,16 @@ Still open:
 - **Device identification in the guest:** resolved by direct observation —
   `GET /api/v2/vps/{id}/disks` reports `guestDevice` per disk named
   `scsi{N}`, and the volume object exposes `attachedVpsId` + `status` (see
-  the two observation sections above). Remaining confirmation: that disk
-  name `scsi{N}` always equals slot N, and whether any field links
-  `vpsdisk_…` to `vol_…` (none observed); otherwise track the slot chosen
-  at attach.
-- **Provisioning vs. scheduling:** the platform supports unattached
-  (`Unassigned`) volumes, but whether `POST /api/v2/volumes` accepts an
-  omitted server is unconfirmed (top of staff list) — decides
-  `volumeBindingMode` (fallbacks: `WaitForFirstConsumer` or
-  create-then-detach).
+  the two observation sections above). The OpenAPI spec confirms `name` is
+  the virtual slot; no field links `vpsdisk_…` to `vol_…` (confirmed by
+  `additionalProperties: false`), so track the slot chosen at attach via
+  the CSI publish context.
+- **Provisioning vs. scheduling (resolved 2026-12-19):** create requires
+  `targetVpsId` and returns the volume attached — support recommends
+  `WaitForFirstConsumer`, which the driver implements via request-topology
+  resolution with a `--vps-id` fallback (Phase 5 manifests must set
+  `volumeBindingMode: WaitForFirstConsumer` and declare the hostname
+  topology key).
 - Whether to support `LIST_VOLUMES`/`GET_CAPACITY` (useful for quota
   reporting and debugging).
 
