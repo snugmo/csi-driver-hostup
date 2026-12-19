@@ -1,0 +1,107 @@
+# Node plugin DaemonSet: the CSI driver process (privileged — it formats and
+# mounts host devices), node-driver-registrar (registers with kubelet), and
+# livenessprobe.
+#
+# The node image must ship blkid/mkfs.*/mount/umount (see Containerfile).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: csi-hostup-node
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels:
+      app: csi-hostup-node
+  template:
+    metadata:
+      labels:
+        app: csi-hostup-node
+    spec:
+      serviceAccountName: csi-hostup-node
+      priorityClassName: system-node-critical
+      tolerations:
+        # Run on every node, including control planes.
+        - operator: Exists
+      containers:
+        - name: csi-driver
+          image: ghcr.io/snugmo/csi-driver-hostup:v0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          args:
+            - --endpoint=unix:///csi/csi.sock
+            - --node-name=$(NODE_NAME)
+            # Same node→VPS mapping as the controller; the node plugin looks
+            # up its own node name in it. HOSTUP_VPS_ID is the single-node
+            # fallback (see configmap example).
+            - --node-vps=$(HOSTUP_NODE_VPS)
+            - --vps-id=$(HOSTUP_VPS_ID)
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: HOSTUP_NODE_VPS
+              valueFrom:
+                configMapKeyRef:
+                  name: csi-hostup-config
+                  key: HOSTUP_NODE_VPS
+                  optional: true
+            - name: HOSTUP_VPS_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: csi-hostup-config
+                  key: HOSTUP_VPS_ID
+                  optional: true
+            - name: HOSTUP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: csi-hostup-node-key
+                  key: HOSTUP_API_KEY
+          volumeMounts:
+            - name: kubelet-dir
+              mountPath: /var/lib/kubelet
+              mountPropagation: Bidirectional
+            - name: plugin-dir
+              mountPath: /var/lib/kubelet/plugins/csi.hostup.se
+              mountPropagation: Bidirectional
+            - name: socket-dir
+              mountPath: /csi
+            - name: dev-dir
+              mountPath: /dev
+        - name: driver-registrar
+          image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.11.1
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubelet-registration-path=/var/lib/kubelet/plugins/csi.hostup.se/csi.sock
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+            - name: registration-dir
+              mountPath: /registration
+        - name: livenessprobe
+          image: registry.k8s.io/sig-storage/livenessprobe:v2.13.1
+          args:
+            - --csi-address=/csi/csi.sock
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+      volumes:
+        - name: kubelet-dir
+          hostPath:
+            path: /var/lib/kubelet
+            type: Directory
+        - name: plugin-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/csi.hostup.se
+            type: DirectoryOrCreate
+        - name: socket-dir
+          emptyDir: {}
+        - name: dev-dir
+          hostPath:
+            path: /dev
+            type: Directory
+        - name: registration-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/kubernetes.io/csi
+            type: DirectoryOrCreate

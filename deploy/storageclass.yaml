@@ -1,0 +1,21 @@
+# Example StorageClass.
+#
+# volumeBindingMode: WaitForFirstConsumer is REQUIRED, not just recommended:
+# HostUp volume creation attaches the volume to a VPS immediately, so the
+# target VPS must be known at create time. With WFFC the scheduler picks the
+# node first and the provisioner passes it in the CreateVolume topology,
+# which the driver maps to a VPS via the node→VPS config.
+#
+# Size comes from the PVC (requests.storage), 10–1000 whole GiB. There are
+# no region/zone or volume-type parameters (single location, no protocol
+# choice). allowVolumeExpansion stays false: expansion is a deferred fast
+# follow-up after v0.1.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: csi-hostup
+provisioner: csi.hostup.se
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+parameters: {}

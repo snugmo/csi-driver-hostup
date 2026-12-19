@@ -1,0 +1,92 @@
+# Controller plugin: the CSI driver process plus the external-provisioner
+# and external-attacher sidecars, as a single-replica StatefulSet.
+#
+# Sidecar versions are pinned for v0.1; check for newer releases before
+# deploying to a real cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: csi-hostup-controller
+  namespace: kube-system
+spec:
+  clusterIP: None
+  selector:
+    app: csi-hostup-controller
+  ports:
+    - name: http-metrics
+      port: 8080
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: csi-hostup-controller
+  namespace: kube-system
+spec:
+  serviceName: csi-hostup-controller
+  replicas: 1
+  selector:
+    matchLabels:
+      app: csi-hostup-controller
+  template:
+    metadata:
+      labels:
+        app: csi-hostup-controller
+    spec:
+      serviceAccountName: csi-hostup-controller
+      containers:
+        - name: csi-driver
+          image: ghcr.io/snugmo/csi-driver-hostup:v0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --endpoint=unix:///csi/csi.sock
+            # The controller does not run on a node; NODE_NAME satisfies the
+            # required --node-name flag and is unused by the controller path.
+            - --node-name=$(NODE_NAME)
+            # node=vpsId pairs so CreateVolume can resolve the topology's
+            # hostname to a target VPS (create requires targetVpsId).
+            - --node-vps=$(HOSTUP_NODE_VPS)
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: HOSTUP_NODE_VPS
+              valueFrom:
+                configMapKeyRef:
+                  name: csi-hostup-config
+                  key: HOSTUP_NODE_VPS
+                  optional: true
+            - name: HOSTUP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: csi-hostup-controller-key
+                  key: HOSTUP_API_KEY
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        - name: csi-provisioner
+          image: registry.k8s.io/sig-storage/csi-provisioner:v5.0.1
+          args:
+            - --csi-address=/csi/csi.sock
+            - --volume-name-prefix=pvc-
+            - --retry-interval-start=2s
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        - name: csi-attacher
+          image: registry.k8s.io/sig-storage/csi-attacher:v4.6.1
+          args:
+            - --csi-address=/csi/csi.sock
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+        - name: livenessprobe
+          image: registry.k8s.io/sig-storage/livenessprobe:v2.13.1
+          args:
+            - --csi-address=/csi/csi.sock
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+      volumes:
+        - name: socket-dir
+          emptyDir: {}

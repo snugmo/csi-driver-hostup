@@ -1,0 +1,17 @@
+# Example configuration ConfigMap for the node→VPS mapping.
+#
+# HOSTUP_NODE_VPS maps Kubernetes node names to HostUp VPS IDs so the
+# controller can resolve the WaitForFirstConsumer topology into a
+# targetVpsId at create time, and the node plugin can find its own VPS.
+# Node names must match the kubernetes.io/hostname values (kubectl get nodes).
+#
+# HOSTUP_VPS_ID is an optional single-node fallback used when the mapping
+# has no entry for a node; leave it empty on multi-node clusters.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: csi-hostup-config
+  namespace: kube-system
+data:
+  HOSTUP_NODE_VPS: "node-1=vps_01hxa3b4c5d6e7f8g9h0j1k2m3,node-2=vps_01hxa3b4c5d6e7f8g9h0j1k2m4"
+  HOSTUP_VPS_ID: ""

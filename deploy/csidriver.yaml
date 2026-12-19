@@ -1,0 +1,17 @@
+# The CSIDriver object tells the CO how to treat this driver.
+#
+# attachRequired: true — volumes must be attached by the controller service
+# before the kubelet can stage them.
+#
+# Note: the CSIDriver spec has no topology field. The kubernetes.io/hostname
+# topology that WaitForFirstConsumer relies on is reported by the driver
+# itself in NodeGetInfo (AccessibleTopology) and lands in each node's CSINode
+# object.
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  name: csi.hostup.se
+spec:
+  attachRequired: true
+  volumeLifecycleModes:
+    - Persistent

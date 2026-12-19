@@ -1,0 +1,108 @@
+# RBAC for the HostUp CSI driver.
+#
+# The controller ServiceAccount follows the standard kubernetes-csi sidecar
+# requirements (external-provisioner + external-attacher); the node
+# ServiceAccount needs no API access (node-driver-registrar talks to the
+# local kubelet only).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: csi-hostup-controller
+  namespace: kube-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: csi-hostup-node
+  namespace: kube-system
+---
+# Permissions for external-provisioner: PV/PVC lifecycle, StorageClass and
+# Secret reads, events. Leases are included so leader election can be turned
+# on later without an RBAC change.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: csi-hostup-provisioner
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumes]
+    verbs: [create, delete, get, list, patch, update, watch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [create, get, list, patch, update, watch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, get, list, patch, update, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch, update]
+  - apiGroups: ["storage.k8s.io"]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: ["storage.k8s.io"]
+    resources: [csidrivers, csinodes]
+    verbs: [get, list, watch]
+  - apiGroups: ["storage.k8s.io"]
+    resources: [volumeattachments]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: [leases]
+    verbs: [create, get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: csi-hostup-provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: csi-hostup-provisioner
+subjects:
+  - kind: ServiceAccount
+    name: csi-hostup-controller
+    namespace: kube-system
+---
+# Permissions for external-attacher: VolumeAttachment lifecycle plus the
+# CSIDriver/CRD discovery it performs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: csi-hostup-attacher
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: ["storage.k8s.io"]
+    resources: [volumeattachments]
+    verbs: [create, delete, get, list, patch, update, watch]
+  - apiGroups: ["storage.k8s.io"]
+    resources: [volumeattachments/status]
+    verbs: [patch]
+  - apiGroups: ["storage.k8s.io"]
+    resources: [csidrivers]
+    verbs: [get, list, watch]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch, update]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: [leases]
+    verbs: [create, get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: csi-hostup-attacher
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: csi-hostup-attacher
+subjects:
+  - kind: ServiceAccount
+    name: csi-hostup-controller
+    namespace: kube-system
