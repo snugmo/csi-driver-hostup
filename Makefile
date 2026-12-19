@@ -25,8 +25,13 @@ vet:
 
 lint: fmt-check vet
 
+IMAGE ?= ghcr.io/snugmo/csi-driver-hostup
+IMAGE_TAG ?= $(VERSION)
+CONTAINER_ENGINE ?= $(shell command -v docker 2>/dev/null || command -v podman 2>/dev/null)
+
 image:
-	@echo "image: container image build not implemented yet (Phase 7)"
+	@test -n "$(CONTAINER_ENGINE)" || { echo "no container engine (docker/podman) found"; exit 1; }
+	$(CONTAINER_ENGINE) build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(IMAGE_TAG) -f Containerfile .
 
 clean:
 	rm -rf bin
