@@ -518,9 +518,9 @@ Still open:
 - **Provisioning vs. scheduling (resolved 2026-12-19):** create requires
   `targetVpsId` and returns the volume attached — support recommends
   `WaitForFirstConsumer`, which the driver implements via request-topology
-  resolution with a `--vps-id` fallback (Phase 5 manifests must set
-  `volumeBindingMode: WaitForFirstConsumer` and declare the hostname
-  topology key).
+  resolution with a `--vps-id` fallback. The hostname topology reaches the
+  CO because `NodeGetInfo` reports it (`AccessibleTopology` → CSINode);
+  the Phase 5 StorageClass sets `volumeBindingMode: WaitForFirstConsumer`.
 - Whether to support `LIST_VOLUMES`/`GET_CAPACITY` (useful for quota
   reporting and debugging).
 

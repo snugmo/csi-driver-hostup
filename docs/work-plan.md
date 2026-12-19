@@ -1,8 +1,9 @@
 # Implementation Work Plan (DRAFT)
 
-> **Status:** Phases 0–4 complete (research, scaffolding, API client,
-> Identity+Controller services, Node service); Phase 5 (deployment manifests)
-> next. Companion to [purpose-and-scope.md](purpose-and-scope.md) and
+> **Status:** Phases 0–5 complete (research, scaffolding, API client,
+> Identity+Controller services, Node service, deployment manifests + guide);
+> Phase 6 (integration/e2e on a real cluster) next. Companion to
+> [purpose-and-scope.md](purpose-and-scope.md) and
 > [design-notes.md](design-notes.md). Task ordering reflects dependencies;
 > each phase lists its deliverable and acceptance criteria, and completed
 > phases carry a dated status block so progress can be checked off.
@@ -288,7 +289,7 @@ Goal: installable on a real cluster.
 | # | Task | Notes |
 |---|------|-------|
 | 5.1 | RBAC | ServiceAccounts, Roles/ClusterRoles/Bindings (secrets, events, volumeattachments, nodes) |
-| 5.2 | `CSIDriver` object | `attachRequired: true`, driver name from Phase 0.5; declare the `kubernetes.io/hostname` topology key (create requires a target VPS; support recommends WaitForFirstConsumer) |
+| 5.2 | `CSIDriver` object | `attachRequired: true`, driver name from Phase 0.5. The `kubernetes.io/hostname` topology is NOT declared here (the CSIDriver spec has no topology field) — the driver reports it via `NodeGetInfo.AccessibleTopology` |
 | 5.3 | Node DaemonSet | Node plugin + `node-driver-registrar` + `livenessprobe` |
 | 5.4 | Controller StatefulSet | Controller + `external-provisioner` + `external-attacher` + `livenessprobe` |
 | 5.5 | API key Secret + example StorageClass | Documented secret shape; **separate keys for controller and node plugins** (rate limit is per key); StorageClass with the parameters from Phase 0.5 and `volumeBindingMode: WaitForFirstConsumer` (support recommendation 2026-12-19) |
@@ -297,6 +298,25 @@ Goal: installable on a real cluster.
 **Deliverable:** `kubectl apply -f deploy/` brings the driver up.
 **Acceptance:** driver registers (`CSIDriver` + node plugins visible), no
 crashloops in a test cluster.
+
+> **Status (2026-12-19): manifests + guide complete (5.1–5.6); real-cluster
+> acceptance is Phase 6.** `deploy/` holds rbac.yaml (provisioner + attacher
+> ClusterRoles; node SA needs no API access), csidriver.yaml
+> (`attachRequired: true`), controller.yaml (single-replica StatefulSet +
+> csi-provisioner v5.0.1 / csi-attacher v4.6.1 / livenessprobe v2.13.1,
+> versions pinned for v0.1), node.yaml (DaemonSet + node-driver-registrar
+> v2.11.1, privileged, Bidirectional mount propagation), storageclass.yaml
+> (WFFC — required, not just recommended, because create attaches
+> immediately) and secret/configmap examples (separate controller/node
+> keys; node→VPS mapping). `docs/deployment.md` covers build → install →
+> verify → troubleshoot. Two code prerequisites landed first: `NodeGetInfo`
+> now reports the `kubernetes.io/hostname` topology (this — not the
+> CSIDriver object — is how WFFC learns the node), and the node plugin
+> resolves its VPS from the mapping. `Containerfile` + `make image` build
+> the runtime image (alpine + util-linux/e2fsprogs/xfsprogs for the
+> mounter's blkid/mkfs/mount calls); the static CGO-off build is verified,
+> the image build itself needs a container daemon (Phase 6 environment).
+> Open: real-cluster install + PVC lifecycle test (Phase 6).
 
 ## Phase 6 — Integration and e2e testing
 
