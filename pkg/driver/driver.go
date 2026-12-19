@@ -10,11 +10,23 @@
 package driver
 
 import (
+	"context"
 	"log/slog"
+	"os"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
+	"github.com/snugmo/csi-driver-hostup/pkg/driver/mounter"
 	"github.com/snugmo/csi-driver-hostup/pkg/hostup/api"
 )
+
+// fileSystem is the subset of mount operations the node service needs.
+// *mounter.Mounter implements it; tests substitute a fake.
+type fileSystem interface {
+	FormatIfNeeded(ctx context.Context, device, fsType string) error
+	EnsureMount(ctx context.Context, device, target, fsType string) error
+	EnsureBindMount(ctx context.Context, source, target string, readonly bool) error
+	Unmount(ctx context.Context, target string) error
+}
 
 // DriverName is the CSI driver (provisioner) name. It must match the name in
 // the CSIDriver object and the StorageClass provisioner field. Reverse-DNS
@@ -26,16 +38,20 @@ const DriverName = "csi.hostup.se"
 type Driver struct {
 	csi.UnimplementedIdentityServer
 	csi.UnimplementedControllerServer
+	csi.UnimplementedNodeServer
 
-	client *api.Client
-	cfg    Config
-	log    *slog.Logger
+	client     *api.Client
+	cfg        Config
+	log        *slog.Logger
+	fs         fileSystem
+	fileExists func(string) bool
 }
 
 // compile-time checks that Driver satisfies the CSI service interfaces.
 var (
 	_ csi.IdentityServer   = &Driver{}
 	_ csi.ControllerServer = &Driver{}
+	_ csi.NodeServer       = &Driver{}
 )
 
 // New builds a Driver. client must already be configured (base URL, retry);
@@ -44,5 +60,17 @@ func New(client *api.Client, cfg Config, log *slog.Logger) *Driver {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Driver{client: client, cfg: cfg, log: log}
+	return &Driver{
+		client:     client,
+		cfg:        cfg,
+		log:        log,
+		fs:         mounter.New(),
+		fileExists: pathExists,
+	}
+}
+
+// pathExists reports whether path exists (symlinks count via Lstat).
+func pathExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }

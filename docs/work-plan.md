@@ -230,6 +230,28 @@ Goal: volumes become usable mount points on nodes. Depends on Phase 0.3.
 | 4.4 | Mount helpers | Thin wrapper around `k8s.io/mount-utils` for testability |
 | 4.5 | Unit tests | With a mocked device/mounter layer |
 
+> **Status (2026-12-19): complete (4.1–4.5).** `pkg/driver/node.go`
+> implements `NodeGetInfo` (node ID = `--node-name`), `NodeGetCapabilities`
+> (STAGE_UNSTAGE only; expansion deliberately not advertised), and
+> `NodeStage/Publish/Unpublish/UnstageVolume` (all idempotent). Device
+> discovery follows the 2026-12-18 guest observations: correlate the HostUp
+> disks list (slot name `scsi{N}`, root/CD-ROM excluded, cross-checked by
+> `sizeGb` from the volume context) with the stable udev symlink
+> `/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi{N}`, then wait for it
+> to appear (generous `--device-wait` timeout sized for the VPS-restart
+> hotplug case). `NodeExpandVolume` is intentionally unimplemented (deferred).
+>
+> **Deviation from 4.4:** instead of wrapping `k8s.io/mount-utils` (a heavy
+> k8s dependency), a small purpose-built `pkg/driver/mounter` shells out to
+> blkid/mkfs.*/mount/umount with injectable command runners and a
+> `/proc/mounts` parser, keeping the dependency footprint minimal and the
+> logic unit-testable without root. Filesystem support: ext4 + xfs (mkfs if
+> bare, never destroys existing data). Tests use a fake API + fake
+> filesystem + fake device presence; driver coverage ~81%, mounter ~74%.
+> `gofmt`/`vet`/`test`/`-race`/`make lint` green. Open: real-device e2e is
+> Phase 6; the node plugin container image must ship blkid/mkfs/mount
+> (Phase 5).
+
 **Deliverable:** node-side CSI surface functional.
 **Acceptance:** simulated stage/publish/unstage cycle passes with fake device.
 

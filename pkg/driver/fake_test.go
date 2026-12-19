@@ -186,6 +186,13 @@ func (f *fakeHostUp) putVolume(vol api.Volume) {
 	f.volumes[vol.ID] = vol
 }
 
+// putDisk appends a disk to a VPS (for test setup).
+func (f *fakeHostUp) putDisk(vpsID string, disk api.Disk) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.disks[vpsID] = append(f.disks[vpsID], disk)
+}
+
 // putRootDisk adds an scsi0 root disk to a VPS (the disk a real VPS always has).
 func (f *fakeHostUp) putRootDisk(vpsID string) {
 	f.mu.Lock()

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/snugmo/csi-driver-hostup/pkg/driver"
 	"github.com/snugmo/csi-driver-hostup/pkg/hostup/api"
@@ -41,6 +42,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	nodeName := fs.String("node-name", "", "Kubernetes node name this plugin runs on (required)")
 	vpsID := fs.String("vps-id", "", "HostUp VPS ID (vps_...); fallback attach target and required for node-plugin operations from Phase 4 on")
 	nodeVPS := fs.String("node-vps", "", "comma-separated node=vpsId pairs mapping Kubernetes nodes to HostUp VPS IDs (controller attach target)")
+	deviceWait := fs.Duration("device-wait", 5*time.Minute, "how long the node plugin waits for a hotplugged volume device to appear (sized for the VPS-restart case)")
 	showVersion := fs.Bool("version", false, "print version and exit")
 
 	fs.Usage = func() {
@@ -80,10 +82,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	cfg := driver.Config{
-		NodeName: *nodeName,
-		VPSID:    *vpsID,
-		NodeVPS:  nodeMap,
-		Version:  version,
+		NodeName:        *nodeName,
+		VPSID:           *vpsID,
+		NodeVPS:         nodeMap,
+		Version:         version,
+		NodeWaitTimeout: *deviceWait,
 	}
 
 	client := api.New(apiKey)

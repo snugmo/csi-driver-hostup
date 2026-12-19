@@ -21,13 +21,14 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-// Serve starts a gRPC server exposing the Identity and Controller services (and
-// the standard gRPC health service) on the given CSI endpoint, and blocks
-// until ctx is cancelled or a termination signal is received, then stops
-// gracefully.
+// Serve starts a gRPC server exposing the Identity, Controller, and Node
+// services (plus the standard gRPC health service) on the given CSI endpoint,
+// and blocks until ctx is cancelled or a termination signal is received, then
+// stops gracefully.
 //
-// The Node service is registered in Phase 4; until then this serves the
-// controller plugin only.
+// A single binary serves all three services; the deployment decides which are
+// used (controller plugin runs external-provisioner/attacher against the
+// Controller service, the DaemonSet node plugin against the Node service).
 func Serve(ctx context.Context, endpoint string, d *Driver, log *slog.Logger) error {
 	network, addr, err := endpointAddress(endpoint)
 	if err != nil {
@@ -55,6 +56,7 @@ func Serve(ctx context.Context, endpoint string, d *Driver, log *slog.Logger) er
 	srv := grpc.NewServer()
 	csi.RegisterIdentityServer(srv, d)
 	csi.RegisterControllerServer(srv, d)
+	csi.RegisterNodeServer(srv, d)
 
 	healthSrv := health.NewServer()
 	healthSrv.SetServingStatus(DriverName, healthpb.HealthCheckResponse_SERVING)

@@ -35,6 +35,12 @@ type Config struct {
 	// create/attach. Zero values fall back to the api package defaults.
 	PollInterval time.Duration
 	PollTimeout  time.Duration
+
+	// NodeWaitTimeout bounds how long the node plugin waits for a hotplugged
+	// volume device to appear (the documented remedy for intermittent hotplug
+	// failure is a VPS restart, so this is sized generously). Zero falls back
+	// to the default.
+	NodeWaitTimeout time.Duration
 }
 
 // waitOptions returns the polling options for the api client, applying
