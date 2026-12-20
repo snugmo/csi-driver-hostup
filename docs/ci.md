@@ -16,8 +16,11 @@ long-form reasoning this doc summarizes).
 (`github.ref_name`) plus a rolling tag. `:latest` tracks the latest
 **stable** release only (tags matching `vX.Y.Z`); prerelease tags
 (`vX.Y.Z-rc1`, …) roll `:next` instead, so rc builds can never
-clobber the stable pointer. (The sibling repos tag every `v*` build
-`:latest`; this repo deviates deliberately.)
+clobber the stable pointer. `:latest` is also **monotonic**: a stable
+tag older than the version `:latest` currently carries (e.g. a patch
+release cut from an older branch after a newer stable shipped) does
+not move it — the job warns and skips the pointer. (The sibling repos
+tag every `v*` build `:latest`; this repo deviates deliberately.)
 
 ## Pinning
 

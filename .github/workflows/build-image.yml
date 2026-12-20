@@ -95,19 +95,53 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # :latest tracks the latest STABLE release; prerelease tags
-      # (vX.Y.Z-rcN, vX.Y.Z-beta.N, ...) roll :next instead. Sibling
-      # repos tag every v* build :latest; we deviate deliberately so
-      # rc builds can't clobber the stable pointer.
-      - name: Compute the rolling tag
+      # Image tags for this build:
+      # - every stable tag (vX.Y.Z) also rolls :latest, which tracks the
+      #   latest STABLE release; prerelease tags (vX.Y.Z-rcN, ...) roll
+      #   :next instead. Sibling repos tag every v* build :latest; we
+      #   deviate deliberately so rc builds can't clobber the pointer.
+      # - :latest is MONOTONIC: a stable tag older than the version
+      #   :latest currently points at (e.g. a patch release cut from an
+      #   older branch after a newer stable shipped) does not move it.
+      - name: Compute image tags
         id: channel
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "rolling=latest" >> "${GITHUB_OUTPUT}"
+          # version_lt A B: true if A < B (plain vMAJOR.MINOR.PATCH,
+          # which the stable-tag check below guarantees).
+          version_lt() {
+            local IFS=.
+            local a b i
+            read -ra a <<< "${1#v}"
+            read -ra b <<< "${2#v}"
+            for i in 0 1 2; do
+              if (( 10#${a[i]} < 10#${b[i]} )); then return 0; fi
+              if (( 10#${a[i]} > 10#${b[i]} )); then return 1; fi
+            done
+            return 1
+          }
+
+          tag="${GITHUB_REF_NAME}"
+          tags="${IMAGE}:${tag}"
+          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # Prerelease: roll :next, never touch :latest.
+            tags="${tags}"$'\n'"${IMAGE}:next"
           else
-            echo "rolling=next" >> "${GITHUB_OUTPUT}"
+            # Monotonic :latest. The version lives in the image's
+            # --version output ("csi-hostupplugin vX.Y.Z"); a missing
+            # :latest (first stable) or an unreadable one moves it.
+            current="$(docker run --rm "${IMAGE}:latest" --version 2>/dev/null | awk '{print $2}' || true)"
+            if [[ -n "${current}" ]] && version_lt "${tag}" "${current}"; then
+              echo "::warning::${IMAGE}:latest points at ${current}, which is newer than ${tag}; leaving :latest untouched"
+            else
+              tags="${tags}"$'\n'"${IMAGE}:latest"
+            fi
           fi
+          {
+            echo "tags<<__TAGS__"
+            echo "${tags}"
+            echo "__TAGS__"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Build and push image
         id: build
@@ -126,9 +160,9 @@ jobs:
           build-args: |
             GO_VERSION=${{ steps.args.outputs.golang }}
             VERSION=${{ github.ref_name }}
-          tags: |
-            ${{ env.IMAGE }}:${{ github.ref_name }}
-            ${{ env.IMAGE }}:${{ steps.channel.outputs.rolling }}
+          # Computed by "Compute image tags" above (version tag plus the
+          # rolling tag, with the monotonic :latest guard).
+          tags: ${{ steps.channel.outputs.tags }}
 
       # Sigstore keyless signing under this workflow's OIDC identity;
       # pin/version match the sibling repos. The GHCR login above also
