@@ -119,7 +119,10 @@ func (f *fakeHostUp) serveCreate(w http.ResponseWriter, r *http.Request) {
 	f.volumes[id] = vol
 	f.order = append(f.order, id)
 	f.slotByID[id] = slot
-	f.disks[vpsID] = append(f.disks[vpsID], api.Disk{ID: "vpsdisk_" + id, Name: slot, Type: "SCSI"})
+	f.disks[vpsID] = append(f.disks[vpsID], api.Disk{
+		ID: "vpsdisk_" + id, Name: slot, Type: "SCSI",
+		Capacity: api.DiskCapacity{TotalGB: float64(req.SizeGB)},
+	})
 	f.writeJSON(w, http.StatusCreated, vol)
 }
 
