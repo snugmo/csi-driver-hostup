@@ -107,20 +107,6 @@ jobs:
         id: channel
         run: |
           set -euo pipefail
-          # version_lt A B: true if A < B (plain vMAJOR.MINOR.PATCH,
-          # which the stable-tag check below guarantees).
-          version_lt() {
-            local IFS=.
-            local a b i
-            read -ra a <<< "${1#v}"
-            read -ra b <<< "${2#v}"
-            for i in 0 1 2; do
-              if (( 10#${a[i]} < 10#${b[i]} )); then return 0; fi
-              if (( 10#${a[i]} > 10#${b[i]} )); then return 1; fi
-            done
-            return 1
-          }
-
           tag="${GITHUB_REF_NAME}"
           tags="${IMAGE}:${tag}"
           if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -131,7 +117,11 @@ jobs:
             # --version output ("csi-hostupplugin vX.Y.Z"); a missing
             # :latest (first stable) or an unreadable one moves it.
             current="$(docker run --rm "${IMAGE}:latest" --version 2>/dev/null | awk '{print $2}' || true)"
-            if [[ -n "${current}" ]] && version_lt "${tag}" "${current}"; then
+            # sort -CV: silent version-sort check; a zero exit means the
+            # new tag sorts at or before the current :latest version, so
+            # moving the pointer would not advance it.
+            if [[ -n "${current}" && "${current}" != "${tag}" ]] &&
+               printf '%s\n%s\n' "${tag}" "${current}" | sort -CV; then
               echo "::warning::${IMAGE}:latest points at ${current}, which is newer than ${tag}; leaving :latest untouched"
             else
               tags="${tags}"$'\n'"${IMAGE}:latest"
