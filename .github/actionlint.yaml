@@ -1,0 +1,5 @@
+# Declares the ubuntu-26.04 runner label, which this actionlint
+# release's built-in table predates.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

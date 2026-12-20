@@ -1,0 +1,66 @@
+# Release — publish a GitHub Release for the tag when a git tag is
+# pushed. Rationale for the pins: docs/ci.md.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify module checksums
+        run: go mod verify
+      - name: Test
+        run: go test ./...
+
+  release:
+    needs: [test]
+    runs-on: ubuntu-26.04
+    # Replaces the top-level permissions: contents: write publishes
+    # the release (and covers the checkout's read).
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Release body = the annotated tag's message, with the image
+      # reference prepended. Auto-generated notes are a fallback for
+      # lightweight tags only. Rationale in docs/ci.md.
+      - name: Read the tag's release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          image="ghcr.io/${GITHUB_REPOSITORY}:${tag}"
+          # Image reference first so it is always at the top of the
+          # body, whichever publish path softprops takes.
+          # shellcheck disable=SC2016  # single quotes are intentional: %s is printf's format spec
+          printf 'Image:\n\n```\n%s\n```\n\n' "$image" > release-notes.md
+          # Checkout fetches the commit, not the tag object; fetch it
+          # explicitly so annotated messages are readable below.
+          git fetch origin "refs/tags/${tag}:refs/tags/${tag}" --force
+          if [[ "$(git cat-file -t "refs/tags/${tag}")" == "tag" ]]; then
+            # Tag object = header, blank line, then the message: keep the message.
+            git cat-file -p "refs/tags/${tag}" | sed -n '/^$/,$p' | tail -n +2 >> release-notes.md
+            echo "annotated=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "file=release-notes.md" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          body_path: ${{ steps.notes.outputs.file }}
+          generate_release_notes: ${{ steps.notes.outputs.annotated == 'true' && 'false' || 'true' }}
