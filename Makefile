@@ -1,5 +1,7 @@
 BIN     := bin/csi-hostupplugin
+RECONCILE_BIN := bin/csi-hostup-reconcile
 PKG     := ./cmd/csi-hostupplugin
+RECONCILE_PKG := ./cmd/csi-hostup-reconcile
 VERSION ?= dev
 LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 
@@ -9,6 +11,7 @@ all: lint test build
 
 build:
 	go build $(LDFLAGS) -o $(BIN) $(PKG)
+	go build $(LDFLAGS) -o $(RECONCILE_BIN) $(RECONCILE_PKG)
 
 test:
 	go test ./...
