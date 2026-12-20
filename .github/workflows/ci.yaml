@@ -82,6 +82,7 @@ jobs:
             --build-arg GO_VERSION="$(go mod edit -json | jq -r '.Go')" \
             --build-arg VERSION=ci-smoke \
             --tag csi-hostup-ci:smoke \
+            --file Containerfile \
             --load .
       - name: Verify the self-describing version
         run: |
