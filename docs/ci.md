@@ -13,14 +13,19 @@ long-form reasoning this doc summarizes).
 | `release.yaml` | tags `v*` | GitHub Release with the image reference and the annotated tag message |
 
 `build-image.yml` pushes two tags per build: the version tag
-(`github.ref_name`) plus a rolling tag. `:latest` tracks the latest
+(`github.ref_name`) plus rolling tags. `:latest` tracks the latest
 **stable** release only (tags matching `vX.Y.Z`); prerelease tags
-(`vX.Y.Z-rc1`, …) roll `:next` instead, so rc builds can never
-clobber the stable pointer. `:latest` is also **monotonic**: a stable
-tag older than the version `:latest` currently carries (e.g. a patch
-release cut from an older branch after a newer stable shipped) does
-not move it — the job warns and skips the pointer. (The sibling repos
-tag every `v*` build `:latest`; this repo deviates deliberately.)
+never touch it. `:next` tracks the newest build of **any kind** — a
+stable release moves it when the current `:next` is an older
+prerelease (or older stable), and prereleases move it when they are
+newer. Both rolling pointers are **monotonic**: the step reads the
+version out of the images the pointers currently carry
+(`docker run --version`, compared with `dpkg --compare-versions`
+using the `~` prerelease convention) and skips a pointer — with a
+`::warning::` — when the new build would move it backwards (e.g. a
+patch cut from an older branch after a newer release). (The sibling
+repos tag every `v*` build `:latest`; this repo deviates
+deliberately.)
 
 ## Pinning
 

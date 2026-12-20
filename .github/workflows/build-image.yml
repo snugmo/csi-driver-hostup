@@ -107,26 +107,55 @@ jobs:
         id: channel
         run: |
           set -euo pipefail
+
+          # version_lt A B: true if tag A is strictly older than tag B.
+          # Uses dpkg's version ordering (dpkg ships on every Ubuntu
+          # runner), translating the prerelease suffix with ~ so it
+          # sorts before the release: v0.1.0-rc1 -> 0.1.0~rc1 < 0.1.0.
+          # Debian Policy 5.6.12: "~ sorts before anything, even the
+          # end of a part", and digit runs compare numerically
+          # (rc1 < rc2 < rc10). Plain sort -V is NOT enough: it orders
+          # v0.1.0 before v0.1.0-rc1.
+          version_lt() {
+            # The ~ must come from a variable: a literal ~ in the
+            # replacement of ${var/pat/repl} undergoes tilde expansion
+            # (it would become $HOME).
+            local tild='~'
+            local ta="${1#v}" tb="${2#v}"
+            dpkg --compare-versions "${ta/-/$tild}" lt "${tb/-/$tild}"
+          }
+
           tag="${GITHUB_REF_NAME}"
           tags="${IMAGE}:${tag}"
-          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            # Prerelease: roll :next, never touch :latest.
-            tags="${tags}"$'\n'"${IMAGE}:next"
-          else
-            # Monotonic :latest. The version lives in the image's
-            # --version output ("csi-hostupplugin vX.Y.Z"); a missing
-            # :latest (first stable) or an unreadable one moves it.
-            current="$(docker run --rm "${IMAGE}:latest" --version 2>/dev/null | awk '{print $2}' || true)"
-            # sort -CV: silent version-sort check; a zero exit means the
-            # new tag sorts at or before the current :latest version, so
-            # moving the pointer would not advance it.
-            if [[ -n "${current}" && "${current}" != "${tag}" ]] &&
-               printf '%s\n%s\n' "${tag}" "${current}" | sort -CV; then
-              echo "::warning::${IMAGE}:latest points at ${current}, which is newer than ${tag}; leaving :latest untouched"
-            else
+
+          # What the rolling tags currently carry (empty = absent or
+          # unreadable; the version lives in --version output,
+          # "csi-hostupplugin vX.Y.Z...").
+          cur_latest="$(docker run --rm "${IMAGE}:latest" --version 2>/dev/null | awk '{print $2}' || true)"
+          cur_next="$(docker run --rm "${IMAGE}:next" --version 2>/dev/null | awk '{print $2}' || true)"
+
+          # :latest — stable releases only (vX.Y.Z, no suffix), and
+          # monotonic: a stable older than the current :latest (e.g. a
+          # patch cut from an older branch after a newer stable shipped)
+          # must not move it backwards.
+          if [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ -z "${cur_latest}" ]] || ! version_lt "${tag}" "${cur_latest}"; then
               tags="${tags}"$'\n'"${IMAGE}:latest"
+            else
+              echo "::warning::${IMAGE}:latest points at ${cur_latest}, newer than ${tag}; leaving :latest untouched"
             fi
           fi
+
+          # :next — the newest build of ANY kind (stable and prerelease
+          # alike), also monotonic. A stable release moves it when the
+          # current :next is an older prerelease (or older stable); a
+          # newer prerelease moves it the same way.
+          if [[ -z "${cur_next}" ]] || ! version_lt "${tag}" "${cur_next}"; then
+            tags="${tags}"$'\n'"${IMAGE}:next"
+          else
+            echo "::warning::${IMAGE}:next points at ${cur_next}, newer than ${tag}; leaving :next untouched"
+          fi
+
           {
             echo "tags<<__TAGS__"
             echo "${tags}"
