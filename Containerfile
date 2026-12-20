@@ -6,7 +6,7 @@
 # mount and umount (pkg/driver/mounter), so the runtime image must carry
 # util-linux, e2fsprogs and xfsprogs — a bare distroless image would not
 # work.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
 ARG TARGETOS
 ARG TARGETARCH

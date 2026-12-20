@@ -60,7 +60,7 @@ jobs:
             echo "annotated=true" >> "$GITHUB_OUTPUT"
           fi
           echo "file=release-notes.md" >> "$GITHUB_OUTPUT"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@20c2566187adce5203f00f6cb75b30519b75368d # v3.1.0
         with:
           body_path: ${{ steps.notes.outputs.file }}
           generate_release_notes: ${{ steps.notes.outputs.annotated == 'true' && 'false' || 'true' }}

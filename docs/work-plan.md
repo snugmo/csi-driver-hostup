@@ -303,9 +303,10 @@ crashloops in a test cluster.
 > acceptance is Phase 6.** `deploy/` holds rbac.yaml (provisioner + attacher
 > ClusterRoles; node SA needs no API access), csidriver.yaml
 > (`attachRequired: true`), controller.yaml (single-replica StatefulSet +
-> csi-provisioner v5.0.1 / csi-attacher v4.6.1 / livenessprobe v2.13.1,
-> versions pinned for v0.1), node.yaml (DaemonSet + node-driver-registrar
-> v2.11.1, privileged, Bidirectional mount propagation), storageclass.yaml
+> csi-provisioner v6.4.1 / csi-attacher v4.13.1 / livenessprobe v2.20.1,
+> versions bumped 2026-12-20 to the latest released majors), node.yaml
+> (DaemonSet + node-driver-registrar v2.18.1, privileged, Bidirectional
+> mount propagation), storageclass.yaml
 > (WFFC — required, not just recommended, because create attaches
 > immediately) and secret/configmap examples (separate controller/node
 > keys; node→VPS mapping). `docs/deployment.md` covers build → install →
