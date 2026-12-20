@@ -12,6 +12,13 @@ long-form reasoning this doc summarizes).
 | `build-image.yml` | tags `v*` | Multi-arch (amd64/arm64) build of `Containerfile`, push to `ghcr.io/<repo>`, Sigstore keyless sign + verify, SLSA provenance attestation, SBOM attestation |
 | `release.yaml` | tags `v*` | GitHub Release with the image reference and the annotated tag message |
 
+`build-image.yml` pushes two tags per build: the version tag
+(`github.ref_name`) plus a rolling tag. `:latest` tracks the latest
+**stable** release only (tags matching `vX.Y.Z`); prerelease tags
+(`vX.Y.Z-rc1`, …) roll `:next` instead, so rc builds can never
+clobber the stable pointer. (The sibling repos tag every `v*` build
+`:latest`; this repo deviates deliberately.)
+
 ## Pinning
 
 - **Runner:** `ubuntu-26.04`, pinned (not `ubuntu-latest`) so the
