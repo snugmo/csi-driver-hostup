@@ -6,7 +6,8 @@
 > deployment guide are in place. Remaining for v0.1: real-cluster e2e
 > testing. See [docs/purpose-and-scope.md](docs/purpose-and-scope.md),
 > [docs/design-notes.md](docs/design-notes.md) and
-> [docs/work-plan.md](docs/work-plan.md).
+> [docs/work-plan.md](docs/work-plan.md). Requires **Kubernetes ≥ 1.34**
+> (see [docs/deployment.md](docs/deployment.md) for the support policy).
 
 A [Container Storage Interface (CSI)](https://kubernetes-csi.github.io/docs/)
 driver for [HostUp](https://cloud.hostup.se) block storage volumes, enabling

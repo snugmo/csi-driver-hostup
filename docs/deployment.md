@@ -5,9 +5,13 @@ the `kube-system` namespace under the `csi.hostup.se` driver name.
 
 ## Prerequisites
 
-- **Kubernetes cluster** with the `CSIDriver`, `VolumeAttachment` and
-  topology features the standard CSI stack expects (any modern cluster;
-  the manifests use `storage.k8s.io/v1` and `apps/v1` only).
+- **Kubernetes ≥ 1.34.** The sidecar pins in `deploy/` require it
+  (external-provisioner v6 documents a 1.34 minimum); the manifests
+  themselves use only `storage.k8s.io/v1` and `apps/v1`.
+  **Support policy:** this driver targets the newest stable Kubernetes
+  minor; the documented minimum will not be raised within a driver
+  minor series (every v0.1.x runs on ≥ 1.34), and may only be raised in
+  a driver minor/major bump with an explicit changelog entry.
 - **HostUp account** with Cloud VPS (pay-as-you-go) enabled. Volumes attach
   only to pay-as-you-go Cloud VPSes.
 - **Two HostUp API keys** (controller and node) with scopes `read:vm`,

@@ -334,7 +334,9 @@ crashloops in a test cluster.
 > `Aborted` → unpublish → deleted), plus socket cleanup on shutdown.
 > The fake create now reports the attached disk's capacity so stage's
 > size-matching works against created volumes. `-race` green; driver
-> coverage ~80%. 6.2–6.4 need a real cluster (user provisioning one).
+> coverage ~80%. 6.2–6.4 need a real cluster (user provisioning one;
+> **Kubernetes ≥ 1.34** required by the sidecar pins — policy documented
+> in docs/deployment.md).
 | 6.2 | e2e on real cluster | PVC lifecycle: create → schedule pod → write/read → delete pod → reschedule → delete PVC; verify volume gone in HostUp |
 | 6.3 | Failure-path tests | Node restart mid-mount, driver restart mid-attach, duplicate PVCs, rate-limit bursts |
 | 6.4 | Adopt upstream e2e tooling | Evaluate running the Kubernetes storage e2e suite / `csi-test` against the driver |
