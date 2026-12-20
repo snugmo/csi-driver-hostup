@@ -46,13 +46,11 @@ spec:
                 configMapKeyRef:
                   name: csi-hostup-config
                   key: HOSTUP_NODE_VPS
-                  optional: true
             - name: HOSTUP_VPS_ID
               valueFrom:
                 configMapKeyRef:
                   name: csi-hostup-config
                   key: HOSTUP_VPS_ID
-                  optional: true
             - name: HOSTUP_API_KEY
               valueFrom:
                 secretKeyRef:

@@ -44,6 +44,10 @@ spec:
             - --node-name=$(NODE_NAME)
             # node=vpsId pairs so CreateVolume can resolve the topology's
             # hostname to a target VPS (create requires targetVpsId).
+            # The ConfigMap ref is deliberately NOT optional: Kubernetes
+            # leaves an unresolvable $(VAR) literally in args, which would
+            # crash-loop the plugin; a missing ConfigMap should block
+            # startup instead.
             - --node-vps=$(HOSTUP_NODE_VPS)
           env:
             - name: NODE_NAME
@@ -55,7 +59,6 @@ spec:
                 configMapKeyRef:
                   name: csi-hostup-config
                   key: HOSTUP_NODE_VPS
-                  optional: true
             - name: HOSTUP_API_KEY
               valueFrom:
                 secretKeyRef:
