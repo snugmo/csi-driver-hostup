@@ -1,0 +1,16 @@
+# Keep the build context small and reproducible: the image only needs the
+# Go module and sources.
+.git
+.gitignore
+.github
+bin/
+_output/
+dist/
+*.test
+*.out
+docs/
+deploy/
+hack/
+Containerfile
+.dockerignore
+Makefile

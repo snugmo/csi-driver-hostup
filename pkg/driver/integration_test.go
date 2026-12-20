@@ -211,7 +211,7 @@ func TestIntegrationSocketRemovedOnShutdown(t *testing.T) {
 	for {
 		conn, err := net.Dial("unix", socket)
 		if err == nil {
-			conn.Close()
+			_ = conn.Close()
 			break
 		}
 		if time.Now().After(deadline) {

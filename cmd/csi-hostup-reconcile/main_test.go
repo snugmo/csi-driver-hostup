@@ -78,7 +78,7 @@ func TestRunBadFormat(t *testing.T) {
 }
 
 func TestRunMissingAPIKey(t *testing.T) {
-	os.Unsetenv(apiKeyEnv)
+	_ = os.Unsetenv(apiKeyEnv)
 	var out, errOut bytes.Buffer
 	if code := run(nil, &out, &errOut); code != 2 {
 		t.Fatalf("code = %d, want 2", code)

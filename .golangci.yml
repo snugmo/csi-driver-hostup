@@ -1,0 +1,19 @@
+# golangci-lint v2 configuration. The default linter set (errcheck, govet,
+# ineffassign, staticcheck, unused) stays on; the exclusions below cover
+# deliberately-unchecked calls that are idiomatic in this codebase:
+#
+#   - fmt.Fprint*/Fprintln* to stderr in main(): the write target is an
+#     io.Writer that cannot fail in practice; checking would add noise.
+#   - Close() on response bodies and client connections: the error on
+#     close is not actionable (see pkg/hostup/api/client.go retry paths
+#     and the test cleanups).
+version: "2"
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (io.Closer).Close
+        - (*google.golang.org/grpc.ClientConn).Close
