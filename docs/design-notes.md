@@ -1,7 +1,9 @@
 # Design Notes (DRAFT)
 
-> **Status:** Draft — early thinking captured during repository setup. Nothing
-> here is implemented; treat everything as a starting point for discussion.
+> **Status:** Living document — the sketch below was written during repository
+> setup; the implementation has since landed and several sections carry dated
+> "confirmed/resolved" updates. Where the sketch and a later update disagree,
+> the dated update wins.
 
 ## Components
 
@@ -36,7 +38,8 @@ v0.1** (decided 2026-12-18), so v0.1 does not ship the resizer sidecar or
 ## Deployment model
 
 - **Node plugin:** `DaemonSet` with the node socket exposed to the kubelet via
-  `/var/lib/kubelet/plugins/kubernetes.io/csi/...`.
+  `/var/lib/kubelet/plugins/csi.hostup.se/csi.sock` (the standard per-driver
+  plugin directory; the registrar's `--kubelet-registration-path` matches).
 - **Controller plugin:** `StatefulSet` (or `Deployment`) running the
   controller service plus `external-provisioner` and `external-attacher`.
 - **`CSIDriver` object:** declares `attachRequired: true`, `podInfoOnMount`
@@ -434,7 +437,7 @@ keeps `pkg/hostup/api` DNS-agnostic so extraction stays easy.
 - Node plugin runs privileged (mount/format operations); keep the container
   image minimal and the manifest tight.
 
-## Design decisions and remaining questions (updated 2026-12-18)
+## Design decisions and remaining questions (updated 2026-12-20)
 
 Decided, based on HostUp support answers:
 
@@ -442,8 +445,9 @@ Decided, based on HostUp support answers:
   ID into the node plugin's configuration (per-node value keyed by the node
   name from the downward API, e.g. ConfigMap or node annotation); fallback is
   resolving the node's public IP against `GET /api/v2/vps`.
-- **StorageClass parameters:** size only (10–1000 GB; step size unconfirmed).
-  No region, zone, or volume type exists to expose.
+- **StorageClass parameters:** size only (whole binary GiB, 10–1000;
+  granularity confirmed 2026-12-18 by the odd-size test). No region, zone,
+  or volume type exists to expose.
 - **Expansion (deferred to fast follow-up after v0.1, decided 2026-12-18):**
   platform supports disk growth via `POST /api/v2/vps/{id}/actions/resize-disk`
   (observed 2026-12-18), but v0.1 does not ship it. The follow-up will add the
@@ -483,8 +487,9 @@ Decided, based on HostUp support answers:
   is no longer needed. Use `WaitForFirstConsumer` (support's
   recommendation): the CO passes the scheduled node in the CSI topology and
   the driver maps node → VPS via the injected mapping; `--vps-id` is the
-  single-node fallback. The CSIDriver object must declare the
-  `kubernetes.io/hostname` topology key (Phase 5).
+  single-node fallback. The `kubernetes.io/hostname` key reaches the CO via
+  `NodeGetInfo.AccessibleTopology` → CSINode (the CSIDriver object has no
+  topology field — see work-plan task 5.2).
 - **Volume state polling:** `GET /api/v2/volumes/{id}` exposes `status`
   and `attachedVpsId` — the driver's source of truth for attach/detach
   progress. Create needs no polling (synchronous 201, already attached);

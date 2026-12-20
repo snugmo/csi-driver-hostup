@@ -42,9 +42,7 @@ fast follow-up after v0.1).
 ├── cmd/                  # Command-line entry points (driver binaries)
 ├── pkg/                  # Driver implementation packages
 ├── deploy/               # Kubernetes manifests (RBAC, CSIDriver, workloads)
-├── docs/                 # Documentation (purpose, scope, design, deployment)
-├── test/                 # Tests (unit and e2e)
-├── hack/                 # Build and development scripts
+├── docs/                 # Documentation (purpose, scope, design, deployment, CI)
 └── Containerfile         # Runtime image (carries blkid/mkfs/mount for the node plugin)
 ```
 

@@ -1,7 +1,9 @@
 # Purpose and Scope (DRAFT)
 
-> **Status:** Draft — written during repository setup, before any code exists.
-> Expect corrections as the HostUp API and CSI requirements are studied further.
+> **Status:** Written during repository setup; kept current through the four
+> HostUp support rounds (latest 2026-12-19). The API mapping table and
+> constraints reflect the confirmed OpenAPI spec; implementation status lives
+> in work-plan.md.
 
 ## Background
 
@@ -153,7 +155,7 @@ below (the device serial identifier is still unconfirmed).
   volume ID. `/dev/sdX` letters must not be trusted (LUN-remap warning
   observed); identify devices by serial or exact size.
 
-## Open questions (updated 2026-12-18 after HostUp support Q&A)
+## Open questions (updated 2026-12-19 after HostUp support rounds 1–4)
 
 Answered:
 
@@ -181,8 +183,9 @@ Answered:
    run against a real account; volumes attach only to pay-as-you-go VPSes
    (test bed: `outpost.nlgd.se`), and volumes count toward the account storage
    allowance.
-6. **Driver name:** still open — proposal `csi.hostup.se` (reverse-DNS
-   convention, e.g. `hostpath.csi.k8s.io`).
+6. **Driver name:** decided — `csi.hostup.se` (reverse-DNS convention,
+   e.g. `hostpath.csi.k8s.io`); used by the CSIDriver object and the
+   deployment manifests in `deploy/`.
 
 Second Q&A round (2026-12-18) added:
 

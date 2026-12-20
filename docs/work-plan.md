@@ -151,6 +151,8 @@ missing configuration.
 > image stub), GitHub Actions CI (gofmt + vet + build + test),
 > CONTRIBUTING.md. Acceptance verified locally: binary exits 2 with clear
 > messages on missing configuration. CI greenness pending first push.
+> (The CI workflow was later replaced by `.github/workflows/ci.yaml` —
+> see docs/ci.md.)
 
 ## Phase 2 — HostUp API client (`pkg/hostup/api`)
 
@@ -324,6 +326,9 @@ crashloops in a test cluster.
 | # | Task | Notes |
 |---|------|-------|
 | 6.1 | Integration suite | Controller + node services against the fake API in one process |
+| 6.2 | e2e on real cluster | PVC lifecycle: create → schedule pod → write/read → delete pod → reschedule → delete PVC; verify volume gone in HostUp |
+| 6.3 | Failure-path tests | Node restart mid-mount, driver restart mid-attach, duplicate PVCs, rate-limit bursts |
+| 6.4 | Adopt upstream e2e tooling | Evaluate running the Kubernetes storage e2e suite / `csi-test` against the driver |
 
 > **Status (2026-12-20): 6.1 complete.** `pkg/driver/integration_test.go`
 > serves the driver over a real gRPC unix socket and drives the full PVC
@@ -337,9 +342,6 @@ crashloops in a test cluster.
 > coverage ~80%. 6.2–6.4 need a real cluster (user provisioning one;
 > **Kubernetes ≥ 1.34** required by the sidecar pins — policy documented
 > in docs/deployment.md).
-| 6.2 | e2e on real cluster | PVC lifecycle: create → schedule pod → write/read → delete pod → reschedule → delete PVC; verify volume gone in HostUp |
-| 6.3 | Failure-path tests | Node restart mid-mount, driver restart mid-attach, duplicate PVCs, rate-limit bursts |
-| 6.4 | Adopt upstream e2e tooling | Evaluate running the Kubernetes storage e2e suite / `csi-test` against the driver |
 
 **Deliverable:** repeatable e2e script under `hack/` or CI against the test
 environment from Phase 0.6.
