@@ -210,7 +210,7 @@ Goal: dynamic provisioning + attachment working against the fake API.
 | 3.6 | Unit tests | Table-driven tests per RPC incl. retry/idempotency cases |
 | 3.7 | (Deferred) Expansion support | `ControllerExpandVolume` + `external-resizer` — **decided 2026-12-18: fast follow-up after v0.1, not in the first release.** resize-disk endpoint confirmed working; see Phase 0 status |
 | 3.8 | Volume identity token + verify-before-write | `volumeHandle` = id + PVC-derived name token; compare id/name/sizeGb before every mutation; fail-safe delete (mismatch → success + log/Event, never act) — required because IDs can be reused |
-| 3.9 | (Candidate) Reconciler | List volumes, match on token, compare with held PVs; detect reused-ID orphans |
+| 3.9 | (Candidate) Reconciler | List volumes, match on token, compare with held PVs; detect reused-ID orphans — **offline half shipped 2026-12-20** as `cmd/csi-hostup-reconcile` (duplicate names, stuck states, gate sanity; exit 1 on anomalies). The cluster cross-check half needs client-go — deliberately not a v0.1 dependency, stays open |
 
 > **Status (2026-12-18): core complete (3.1–3.6, 3.8).** `pkg/driver`
 > implements the Identity service (`GetPluginInfo`/`GetPluginCapabilities`/
